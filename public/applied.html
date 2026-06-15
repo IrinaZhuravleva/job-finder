@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Applied Jobs — Job Finder</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <style>
+    :root {
+      --blue:      #0A66C2;
+      --blue-dark: #004182;
+      --bg:        #F3F2EF;
+      --card:      #ffffff;
+      --text:      #191919;
+      --muted:     #666666;
+      --border:    #E0DFDC;
+      --green:     #2e7d32;
+      --green-bg:  #e8f5e9;
+      --red:       #c0392b;
+      --red-bg:    #fdecea;
+      --shadow:    0 0 0 1px rgba(0,0,0,.08), 0 2px 4px rgba(0,0,0,.06);
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh; }
+
+    header {
+      background: white; border-bottom: 1px solid var(--border);
+      padding: 0 24px; height: 58px;
+      display: flex; align-items: center; gap: 14px;
+      position: sticky; top: 0; z-index: 100;
+      box-shadow: 0 1px 3px rgba(0,0,0,.08);
+    }
+    .logo { display: flex; align-items: center; gap: 8px;
+      font-size: 18px; font-weight: 800; color: var(--blue); letter-spacing: -.3px; }
+    .logo svg { width: 28px; height: 28px; }
+    .back-link { font-size: 13px; font-weight: 600; color: var(--muted);
+      text-decoration: none; display: flex; align-items: center; gap: 5px; margin-left: auto; }
+    .back-link:hover { color: var(--blue); }
+
+    main { max-width: 900px; margin: 0 auto; padding: 28px 16px 48px; }
+
+    .page-title { font-size: 22px; font-weight: 800; margin-bottom: 6px; }
+    .page-sub   { font-size: 14px; color: var(--muted); margin-bottom: 24px; }
+
+    .empty-state {
+      background: white; border-radius: 10px; box-shadow: var(--shadow);
+      padding: 64px 20px; text-align: center; color: var(--muted);
+    }
+    .empty-state h3 { font-size: 17px; color: var(--text); margin-bottom: 8px; }
+    .empty-state p  { font-size: 14px; }
+
+    .applied-list { display: flex; flex-direction: column; gap: 10px; }
+
+    .applied-card {
+      background: white; border-radius: 10px; box-shadow: var(--shadow);
+      padding: 16px 20px;
+      display: grid;
+      grid-template-columns: 44px 1fr auto;
+      gap: 14px; align-items: center;
+      transition: box-shadow .2s;
+    }
+    .applied-card:hover { box-shadow: 0 0 0 1px rgba(0,0,0,.1), 0 4px 12px rgba(0,0,0,.1); }
+
+    .ac-logo {
+      width: 44px; height: 44px; border-radius: 8px;
+      background: var(--bg); border: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 14px; font-weight: 800; color: var(--blue); flex-shrink: 0;
+    }
+
+    .ac-info { min-width: 0; }
+    .ac-title   { font-size: 15px; font-weight: 700; color: var(--blue);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px; }
+    .ac-company { font-size: 13.5px; font-weight: 500; margin-bottom: 5px; }
+    .ac-meta    { display: flex; flex-wrap: wrap; gap: 12px; }
+    .ac-location { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 4px; }
+    .ac-date    { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 4px; }
+    .ac-meta svg { width: 12px; height: 12px; flex-shrink: 0; }
+
+    .ac-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex-shrink: 0; }
+
+    .btn-view {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 6px 13px; border-radius: 20px;
+      font-size: 12.5px; font-weight: 700; color: var(--blue);
+      border: 1.5px solid var(--blue); text-decoration: none;
+      transition: background .15s, color .15s; white-space: nowrap;
+    }
+    .btn-view:hover { background: var(--blue); color: white; }
+
+    .btn-remove {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 5px 10px; border-radius: 20px;
+      font-size: 11.5px; font-weight: 600;
+      border: 1.5px solid var(--border); background: white;
+      color: var(--muted); cursor: pointer;
+      transition: border-color .15s, color .15s;
+    }
+    .btn-remove:hover { border-color: var(--red); color: var(--red); }
+
+    .badge-applied {
+      display: inline-flex; align-items: center; gap: 4px;
+      background: var(--green-bg); color: var(--green);
+      font-size: 11px; font-weight: 700;
+      padding: 2px 8px; border-radius: 10px;
+    }
+
+    @keyframes fade-out { to { opacity: 0; max-height: 0; padding: 0; margin: 0; overflow: hidden; } }
+    .applied-card.removing { animation: fade-out .25s ease forwards; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 32 32" width="28" height="28">
+      <rect width="32" height="32" rx="7" fill="#0A66C2"/>
+      <rect x="6" y="14" width="20" height="13" rx="2" fill="white"/>
+      <path d="M12 14v-2a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" fill="none" stroke="white" stroke-width="2" stroke-linecap="round"/>
+      <line x1="6" y1="19.5" x2="26" y2="19.5" stroke="#0A66C2" stroke-width="1.5"/>
+      <circle cx="23" cy="11" r="6" fill="#0A66C2"/>
+      <circle cx="23" cy="11" r="3.5" fill="none" stroke="white" stroke-width="1.5"/>
+      <line x1="25.5" y1="13.5" x2="27.5" y2="15.5" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
+    </svg>
+    Job Finder
+  </div>
+  <a href="/" class="back-link">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+      <path d="M19 12H5M12 5l-7 7 7 7"/>
+    </svg>
+    Back to Search
+  </a>
+</header>
+
+<main>
+  <div class="page-title">Applied Jobs</div>
+  <div class="page-sub" id="subtitle">Loading…</div>
+
+  <div id="content">
+    <div class="empty-state">
+      <div style="font-size:40px;margin-bottom:12px">📋</div>
+      <h3>Loading…</h3>
+    </div>
+  </div>
+</main>
+
+<script>
+  async function load() {
+    const jobs = await fetch('/api/applied').then(r => r.json());
+
+    const subtitle = document.getElementById('subtitle');
+    const content  = document.getElementById('content');
+
+    if (!jobs.length) {
+      subtitle.textContent = 'No applications recorded yet.';
+      content.innerHTML = `
+        <div class="empty-state">
+          <div style="font-size:40px;margin-bottom:12px">📋</div>
+          <h3>No applications yet</h3>
+          <p>Click "✓ Applied" on any job card to track it here.</p>
+        </div>`;
+      return;
+    }
+
+    subtitle.textContent = `${jobs.length} application${jobs.length !== 1 ? 's' : ''} tracked`;
+
+    content.innerHTML = `<div class="applied-list">${jobs.map(job => {
+      const init = (job.company || '?').trim().split(/\s+/).slice(0,2)
+        .map(w => w[0]).join('').toUpperCase() || '?';
+      const date = new Date(job.appliedAt).toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric' });
+      return `
+        <div class="applied-card" id="card-${esc(job.jobId)}">
+          <div class="ac-logo">${init}</div>
+          <div class="ac-info">
+            <div class="ac-title">${esc(job.title)}</div>
+            <div class="ac-company">${esc(job.company)}</div>
+            <div class="ac-meta">
+              ${job.location ? `<span class="ac-location">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>
+                </svg>${esc(job.location)}</span>` : ''}
+              <span class="ac-date">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/>
+                  <line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+                </svg>Applied ${esc(date)}</span>
+              <span class="badge-applied">✓ Applied</span>
+            </div>
+          </div>
+          <div class="ac-actions">
+            <a class="btn-view" href="${esc(job.url)}" target="_blank" rel="noopener">
+              ${job.url?.includes('glassdoor') ? 'View on Glassdoor ↗' : 'View on LinkedIn ↗'}
+            </a>
+            <button class="btn-remove" onclick="removeJob('${esc(job.jobId)}')">
+              ✕ Remove
+            </button>
+          </div>
+        </div>`;
+    }).join('')}</div>`;
+  }
+
+  async function removeJob(jobId) {
+    await fetch(`/api/applied/${encodeURIComponent(jobId)}`, { method: 'DELETE' });
+    const card = document.getElementById(`card-${jobId}`);
+    if (card) {
+      card.classList.add('removing');
+      card.addEventListener('animationend', () => { card.remove(); load(); }, { once: true });
+    }
+  }
+
+  function esc(s) {
+    return (s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  load();
+</script>
+</body>
+</html>

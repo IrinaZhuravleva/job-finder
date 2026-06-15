@@ -1,0 +1,1270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Job Finder</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <style>
+    :root {
+      --blue:       #0A66C2;
+      --blue-dark:  #004182;
+      --blue-light: #e8f4fd;
+      --bg:         #F3F2EF;
+      --card:       #ffffff;
+      --text:       #191919;
+      --muted:      #666666;
+      --border:     #E0DFDC;
+      --green:      #2e7d32;
+      --green-bg:   #e8f5e9;
+      --red:        #c0392b;
+      --red-bg:     #fdecea;
+      --shadow:     0 0 0 1px rgba(0,0,0,.08), 0 2px 4px rgba(0,0,0,.06);
+      --shadow-lg:  0 0 0 1px rgba(0,0,0,.1), 0 4px 12px rgba(0,0,0,.12);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    /* ── Header ─────────────────────────────────────────── */
+    header {
+      background: white;
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px;
+      height: 58px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      box-shadow: 0 1px 3px rgba(0,0,0,.08);
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--blue);
+      letter-spacing: -.3px;
+    }
+
+    .logo svg { width: 30px; height: 30px; flex-shrink: 0; }
+
+    .header-sub {
+      font-size: 13px; color: var(--muted);
+      border-left: 1px solid var(--border);
+      padding-left: 14px; margin-left: 2px;
+    }
+
+    .header-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+
+    .auth-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-radius: 20px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      transition: background .15s, transform .1s;
+    }
+    .auth-btn:active { transform: scale(.97); }
+
+    .auth-btn.off { background: var(--blue); color: white; }
+    .auth-btn.off:hover { background: var(--blue-dark); }
+    .auth-btn.on  { background: var(--green-bg); color: var(--green); }
+    .auth-btn.on:hover { background: #c8e6c9; }
+    .auth-btn.gd-off { background: #0caa41; color: white; }
+    .auth-btn.gd-off:hover { background: #098f36; }
+
+    .job-card[data-source="linkedin"]  { border-left: 3px solid var(--blue); }
+    .job-card[data-source="glassdoor"] { border-left: 3px solid #0caa41; }
+
+    .badge-src { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 10px; }
+    .badge-linkedin  { background: var(--blue-light); color: var(--blue); }
+    .badge-glassdoor { background: #e6f7ee; color: #0caa41; }
+
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+    /* ── Layout ──────────────────────────────────────────── */
+    .layout {
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 24px 16px 40px;
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    /* ── Search panel ────────────────────────────────────── */
+    .panel {
+      background: white;
+      border-radius: 10px;
+      box-shadow: var(--shadow);
+      padding: 20px;
+      position: sticky;
+      top: 74px;
+    }
+
+    .panel-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: .5px;
+      margin-bottom: 16px;
+    }
+
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 5px;
+      text-transform: uppercase;
+      letter-spacing: .4px;
+    }
+
+    textarea, input[type="text"], input[type="number"] {
+      width: 100%;
+      padding: 9px 11px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 13px;
+      font-family: inherit;
+      color: var(--text);
+      transition: border-color .2s, box-shadow .2s;
+      background: white;
+    }
+    textarea { min-height: 190px; resize: vertical; line-height: 1.55; }
+    textarea:focus, input:focus {
+      outline: none;
+      border-color: var(--blue);
+      box-shadow: 0 0 0 2px rgba(10,102,194,.15);
+    }
+
+    .row-2 {
+      display: grid;
+      grid-template-columns: 1fr 78px;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .btn-search {
+      width: 100%;
+      margin-top: 14px;
+      padding: 11px;
+      background: var(--blue);
+      color: white;
+      border: none;
+      border-radius: 24px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background .15s, transform .1s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .btn-search:hover:not(:disabled) { background: var(--blue-dark); }
+    .btn-search:active:not(:disabled) { transform: scale(.98); }
+    .btn-search:disabled { opacity: .6; cursor: not-allowed; }
+
+    .queries-box {
+      margin-top: 12px;
+      padding: 10px 12px;
+      background: var(--blue-light);
+      border-radius: 8px;
+      display: none;
+    }
+    .queries-box.show { display: block; }
+    .queries-box .qlabel {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: .4px;
+      margin-bottom: 6px;
+    }
+    .qtag {
+      display: inline-block;
+      background: white;
+      border: 1px solid var(--blue);
+      border-radius: 10px;
+      padding: 2px 9px;
+      margin: 2px;
+      font-size: 11.5px;
+      color: var(--blue);
+      font-weight: 500;
+    }
+
+    .err-box {
+      margin-top: 12px;
+      padding: 10px 13px;
+      background: var(--red-bg);
+      border: 1px solid #f5c6cb;
+      border-radius: 8px;
+      font-size: 13px;
+      color: var(--red);
+      display: none;
+    }
+    .err-box.show { display: block; }
+
+    /* ── Results ─────────────────────────────────────────── */
+    .results-area {}
+
+    .results-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      display: none;
+    }
+    .results-count { font-size: 14px; color: var(--muted); }
+    .results-count strong { font-size: 22px; font-weight: 800; color: var(--text); }
+
+    /* Empty / loading state */
+    .state-box {
+      background: white;
+      border-radius: 10px;
+      box-shadow: var(--shadow);
+      padding: 64px 20px;
+      text-align: center;
+      color: var(--muted);
+    }
+    .state-box svg.icon-lg {
+      width: 56px; height: 56px;
+      margin: 0 auto 16px;
+      opacity: .25;
+    }
+    .state-box h3 { font-size: 17px; color: var(--text); margin-bottom: 6px; }
+    .state-box p  { font-size: 14px; }
+
+    /* Job cards */
+    .jobs-list { display: flex; flex-direction: column; gap: 12px; }
+
+    .job-card {
+      background: white;
+      border-radius: 10px;
+      box-shadow: var(--shadow);
+      padding: 16px 20px;
+      text-decoration: none;
+      color: inherit;
+      display: block;
+      transition: box-shadow .2s, transform .15s;
+    }
+    .job-card:hover { box-shadow: var(--shadow-lg); transform: translateY(-1px); }
+
+    .jc-top {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+
+    .jc-logo {
+      width: 44px; height: 44px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--blue);
+      flex-shrink: 0;
+      letter-spacing: -.5px;
+    }
+
+    .jc-info { flex: 1; min-width: 0; }
+    .jc-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--blue);
+      line-height: 1.35;
+      margin-bottom: 3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .jc-company {
+      font-size: 13.5px;
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    .jc-num {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .jc-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .meta-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .meta-chip svg { width: 12px; height: 12px; flex-shrink: 0; }
+
+    .salary-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--green-bg);
+      color: var(--green);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 2px 9px;
+      border-radius: 10px;
+    }
+
+    .query-chip {
+      font-size: 11px;
+      color: var(--blue);
+      background: var(--blue-light);
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-weight: 500;
+    }
+
+    .jc-foot {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .jc-time { font-size: 12px; color: var(--muted); }
+
+    .jc-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+
+    .btn-desc {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 6px 13px;
+      border: 1.5px solid var(--border);
+      border-radius: 20px;
+      font-size: 12.5px; font-weight: 600;
+      cursor: pointer; background: white; color: var(--text);
+      transition: border-color .15s, color .15s;
+    }
+    .btn-desc:hover { border-color: var(--blue); color: var(--blue); }
+
+    .btn-mark-applied {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 6px 13px; border-radius: 20px;
+      font-size: 12.5px; font-weight: 600; cursor: pointer;
+      border: 1.5px solid #2e7d32; background: white; color: #2e7d32;
+      transition: background .15s, color .15s;
+    }
+    .btn-mark-applied:hover { background: var(--green-bg); }
+
+    .btn-dismiss {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 6px 13px; border-radius: 20px;
+      font-size: 12.5px; font-weight: 600; cursor: pointer;
+      border: 1.5px solid var(--border); background: white; color: var(--muted);
+      transition: border-color .15s, color .15s;
+    }
+    .btn-dismiss:hover { border-color: var(--red); color: var(--red); }
+
+    @keyframes card-out {
+      to { opacity: 0; transform: translateX(30px); max-height: 0; margin-bottom: 0; padding: 0; overflow: hidden; }
+    }
+    .job-card.removing { animation: card-out .3s ease forwards; }
+
+    .btn-easy-apply {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 6px 13px;
+      border: none; border-radius: 20px;
+      font-size: 12.5px; font-weight: 700;
+      cursor: pointer; background: var(--green); color: white;
+      transition: background .15s;
+    }
+    .btn-easy-apply:hover:not(:disabled) { background: #1b5e20; }
+    .btn-easy-apply:disabled { opacity: .55; cursor: not-allowed; }
+
+    .jc-cta {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 12.5px; font-weight: 700; color: var(--blue);
+      padding: 6px 13px;
+      border: 1.5px solid var(--blue); border-radius: 20px;
+      text-decoration: none;
+      transition: background .15s, color .15s;
+    }
+    .jc-cta:hover { background: var(--blue); color: white; }
+
+    /* ── Description modal ───────────────────────────────── */
+    .desc-modal {
+      max-width: 680px; width: 94%;
+      max-height: 88vh;
+      display: flex; flex-direction: column;
+      text-align: left; padding: 0;
+    }
+    .desc-modal-head {
+      padding: 22px 28px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    }
+    .desc-modal-head h3 { font-size: 17px; margin-bottom: 3px; }
+    .desc-modal-head p  { font-size: 13px; color: var(--muted); }
+    .btn-close {
+      width: 28px; height: 28px; flex-shrink: 0;
+      border: none; background: var(--bg); border-radius: 50%;
+      font-size: 14px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+    }
+    .btn-close:hover { background: var(--border); }
+    .desc-body {
+      flex: 1; overflow-y: auto;
+      padding: 20px 28px;
+      font-size: 14px; line-height: 1.65; color: var(--text);
+    }
+    .desc-body ul { padding-left: 20px; margin: 8px 0; }
+    .desc-body li { margin: 4px 0; }
+    .desc-body strong { font-weight: 700; }
+    .desc-modal-foot {
+      padding: 14px 28px;
+      border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: flex-end; gap: 10px;
+    }
+    .desc-loading {
+      display: flex; flex-direction: column; align-items: center;
+      gap: 14px; padding: 48px 20px; color: var(--muted); font-size: 14px;
+    }
+
+    /* ── Apply progress modal ────────────────────────────── */
+    .apply-modal { max-width: 420px; width: 92%; }
+    .apply-steps { margin: 0 0 18px; text-align: left; }
+    .step-line {
+      display: flex; align-items: center; gap: 10px;
+      font-size: 13px; color: var(--muted); padding: 5px 0;
+    }
+    .step-line.done  { color: var(--green); }
+    .step-line.error { color: var(--red); }
+    .step-line.active { color: var(--text); font-weight: 600; }
+
+    /* ── Spinner ─────────────────────────────────────────── */
+    .spin {
+      display: inline-block;
+      width: 16px; height: 16px;
+      border: 2px solid rgba(255,255,255,.35);
+      border-top-color: white;
+      border-radius: 50%;
+      animation: rot .6s linear infinite;
+    }
+    .spin-blue {
+      border-color: rgba(10,102,194,.2);
+      border-top-color: var(--blue);
+    }
+    @keyframes rot { to { transform: rotate(360deg); } }
+
+    /* ── Modal ───────────────────────────────────────────── */
+    .overlay {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 200;
+    }
+    .overlay.show { display: flex; }
+
+    .modal {
+      background: white;
+      border-radius: 14px;
+      padding: 32px;
+      max-width: 400px;
+      width: 90%;
+      text-align: center;
+      box-shadow: 0 8px 40px rgba(0,0,0,.25);
+    }
+    .modal-icon { font-size: 44px; margin-bottom: 14px; }
+    .modal h3   { font-size: 19px; margin-bottom: 8px; }
+    .modal p    { font-size: 14px; color: var(--muted); margin-bottom: 24px; line-height: 1.5; }
+
+    .modal-actions { display: flex; gap: 10px; justify-content: center; }
+
+    .btn-cancel {
+      padding: 9px 22px;
+      border: 1.5px solid var(--border);
+      border-radius: 20px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      background: white;
+      color: var(--text);
+      transition: border-color .15s;
+    }
+    .btn-cancel:hover { border-color: #aaa; }
+
+    .btn-confirm {
+      padding: 9px 22px;
+      border: none;
+      border-radius: 20px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      background: var(--blue);
+      color: white;
+      transition: background .15s;
+    }
+    .btn-confirm:hover { background: var(--blue-dark); }
+    .btn-confirm:disabled { opacity: .6; cursor: not-allowed; }
+
+    /* ── Responsive ──────────────────────────────────────── */
+    @media (max-width: 760px) {
+      .layout { grid-template-columns: 1fr; }
+      .panel  { position: static; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ─── Header ──────────────────────────────────────────────── -->
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 32 32" width="30" height="30">
+      <rect width="32" height="32" rx="7" fill="#0A66C2"/>
+      <rect x="6" y="14" width="20" height="13" rx="2" fill="white"/>
+      <path d="M12 14v-2a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" fill="none" stroke="white" stroke-width="2" stroke-linecap="round"/>
+      <line x1="6" y1="19.5" x2="26" y2="19.5" stroke="#0A66C2" stroke-width="1.5"/>
+      <circle cx="23" cy="11" r="6" fill="#0A66C2"/>
+      <circle cx="23" cy="11" r="3.5" fill="none" stroke="white" stroke-width="1.5"/>
+      <line x1="25.5" y1="13.5" x2="27.5" y2="15.5" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
+    </svg>
+    Job Finder
+  </div>
+  <p class="header-sub">Search LinkedIn &amp; Glassdoor by resume</p>
+  <div class="header-right">
+    <a href="/applied" style="font-size:13px;font-weight:600;color:var(--muted);text-decoration:none;display:flex;align-items:center;gap:5px;" title="View applied jobs">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+      </svg>
+      Applied Jobs
+    </a>
+    <button class="auth-btn gd-off" id="gdAuthBtn" onclick="handleGlassdoorAuth()">
+      <span class="dot"></span>
+      <span id="gdAuthLabel">Connect Glassdoor</span>
+    </button>
+    <button class="auth-btn off" id="authBtn" onclick="handleAuth()">
+      <span class="dot"></span>
+      <span id="authLabel">Connect LinkedIn</span>
+    </button>
+  </div>
+</header>
+
+<!-- ─── Main layout ─────────────────────────────────────────── -->
+<div class="layout">
+
+  <!-- Search panel -->
+  <div class="panel">
+    <div class="panel-title">Search settings</div>
+
+    <label for="resume">Resume text</label>
+    <textarea id="resume" placeholder="Paste your CV / resume here…"></textarea>
+
+    <div class="row-2">
+      <div>
+        <label for="location">Location</label>
+        <input type="text" id="location" value="United Kingdom" placeholder="London, UK">
+      </div>
+      <div>
+        <label for="maxN"># results</label>
+        <input type="number" id="maxN" value="100" min="10" max="200">
+      </div>
+    </div>
+
+    <div style="margin-top:14px">
+      <label for="customQueryInput">Add search query</label>
+      <div style="display:flex;gap:7px;margin-top:5px">
+        <input type="text" id="customQueryInput" placeholder="e.g. Test Automation Lead Cypress"
+          style="flex:1" onkeydown="if(event.key==='Enter')addCustomQuery()">
+        <button onclick="addCustomQuery()" style="
+          padding:0 14px;border-radius:8px;border:1.5px solid var(--blue);
+          background:white;color:var(--blue);font-size:13px;font-weight:700;
+          cursor:pointer;white-space:nowrap;transition:background .15s,color .15s"
+          onmouseover="this.style.background='var(--blue)';this.style.color='white'"
+          onmouseout="this.style.background='white';this.style.color='var(--blue)'">+ Add</button>
+      </div>
+      <div id="customQueryTags" style="display:flex;flex-wrap:wrap;gap:5px;margin-top:8px"></div>
+    </div>
+
+    <button class="btn-search" id="searchBtn" onclick="runSearch()">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+      </svg>
+      Find Jobs
+    </button>
+
+    <div class="queries-box" id="queriesBox">
+      <div class="qlabel">Search queries used</div>
+      <div id="queryTags"></div>
+    </div>
+
+    <div class="err-box" id="errBox"></div>
+  </div>
+
+  <!-- Results -->
+  <div class="results-area">
+    <div class="results-bar" id="resultsBar">
+      <div class="results-count">
+        Found <strong id="resultsCount">0</strong> matching jobs
+      </div>
+    </div>
+
+    <div class="state-box" id="stateBox">
+      <svg class="icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <rect x="2" y="7" width="20" height="14" rx="2"/>
+        <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/>
+      </svg>
+      <h3>Ready to search</h3>
+      <p>Paste your resume and click "Find Jobs"</p>
+    </div>
+
+    <div class="jobs-list" id="jobsList"></div>
+  </div>
+</div>
+
+<!-- ─── Description modal ──────────────────────────────────── -->
+<div class="overlay" id="descOverlay" onclick="if(event.target===this)closeDescModal()">
+  <div class="modal desc-modal">
+    <div class="desc-modal-head">
+      <div>
+        <h3 id="descTitle"></h3>
+        <p id="descCompany"></p>
+      </div>
+      <button class="btn-close" onclick="closeDescModal()">✕</button>
+    </div>
+    <div class="desc-body" id="descBody">
+      <div class="desc-loading" id="descLoading">
+        <div class="spin spin-blue" style="width:28px;height:28px"></div>
+        Loading description…
+      </div>
+      <div id="descContent" style="display:none"></div>
+    </div>
+    <div class="desc-modal-foot">
+      <button class="btn-cancel" onclick="closeDescModal()">Close</button>
+      <a id="descLink" href="#" target="_blank" rel="noopener" class="btn-confirm" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px">
+        View on LinkedIn ↗
+      </a>
+      <!-- text updated dynamically in viewDescription() -->
+    </div>
+  </div>
+</div>
+
+<!-- ─── Easy Apply modal ─────────────────────────────────── -->
+<div class="overlay" id="applyOverlay">
+  <div class="modal apply-modal">
+    <div class="modal-icon" id="applyIcon">⚡</div>
+    <h3 id="applyTitle">Easy Apply</h3>
+    <p id="applyJobName" style="font-size:13px;color:var(--muted);margin-bottom:16px"></p>
+    <div id="applySpinWrap" style="margin-bottom:14px">
+      <div class="spin spin-blue" style="width:28px;height:28px;margin:0 auto"></div>
+    </div>
+    <p id="applyMsg" style="font-size:14px;color:var(--muted);margin-bottom:20px;line-height:1.5"></p>
+    <div class="modal-actions">
+      <button class="btn-cancel" onclick="closeApplyModal()">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- ─── Auth modal ──────────────────────────────────────────── -->
+<div class="overlay" id="overlay">
+  <div class="modal">
+    <div class="modal-icon">🔗</div>
+    <h3 id="modalTitle">Connect LinkedIn</h3>
+    <p id="modalMsg">A browser window will open so you can log in to LinkedIn. This is a one-time setup — your session will be saved locally.</p>
+    <div class="modal-actions">
+      <button class="btn-cancel" id="modalCancel" onclick="closeModal()">Cancel</button>
+      <button class="btn-confirm" id="modalConfirm">Open Browser</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  let pollTimer = null;
+  let gdPollTimer = null;
+  let customQueries = [];
+
+  function addCustomQuery() {
+    const input = document.getElementById('customQueryInput');
+    const val = input.value.trim();
+    if (!val || customQueries.includes(val)) { input.value = ''; return; }
+    customQueries.push(val);
+    input.value = '';
+    renderCustomQueryTags();
+    localStorage.setItem('lj_custom_queries', JSON.stringify(customQueries));
+  }
+
+  function removeCustomQuery(q) {
+    customQueries = customQueries.filter(x => x !== q);
+    renderCustomQueryTags();
+    localStorage.setItem('lj_custom_queries', JSON.stringify(customQueries));
+  }
+
+  function renderCustomQueryTags() {
+    document.getElementById('customQueryTags').innerHTML = customQueries.map(q => `
+      <span style="display:inline-flex;align-items:center;gap:4px;background:var(--blue-light);
+        border:1px solid var(--blue);border-radius:10px;padding:2px 8px;font-size:12px;color:var(--blue)">
+        ${esc(q)}
+        <button onclick="removeCustomQuery('${esc(q)}')" style="background:none;border:none;
+          cursor:pointer;color:var(--blue);font-size:13px;line-height:1;padding:0 1px">&times;</button>
+      </span>`).join('');
+  }
+
+  // ── Init ──────────────────────────────────────────────────────
+
+  checkStatus();
+
+  // Restore saved resume and location
+  const savedResume   = localStorage.getItem('lj_resume');
+  const savedLocation = localStorage.getItem('lj_location');
+  if (savedResume)   document.getElementById('resume').value   = savedResume;
+  if (savedLocation) document.getElementById('location').value = savedLocation;
+
+  document.getElementById('resume').addEventListener('input', e => {
+    localStorage.setItem('lj_resume', e.target.value);
+  });
+  document.getElementById('location').addEventListener('input', e => {
+    localStorage.setItem('lj_location', e.target.value);
+  });
+
+  // Restore custom queries
+  try {
+    const saved = localStorage.getItem('lj_custom_queries');
+    if (saved) { customQueries = JSON.parse(saved); renderCustomQueryTags(); }
+  } catch (_) {}
+
+  // Restore last search results, filtering out any jobs already applied/dismissed on the server
+  try {
+    const saved = localStorage.getItem('lj_last_results');
+    if (saved) {
+      const { jobs, queries } = JSON.parse(saved);
+      if (jobs?.length) {
+        fetch('/api/hidden-ids').then(r => r.json()).then(hiddenIds => {
+          const hiddenSet = new Set(hiddenIds);
+          const visible = jobs.filter(j => !hiddenSet.has(j.jobId));
+          // Keep localStorage in sync if any jobs were filtered out
+          if (visible.length !== jobs.length) {
+            try {
+              const data = JSON.parse(localStorage.getItem('lj_last_results') || '{}');
+              data.jobs = visible;
+              localStorage.setItem('lj_last_results', JSON.stringify(data));
+            } catch (_) {}
+          }
+          if (!visible.length) return;
+          if (queries?.length) {
+            document.getElementById('queriesBox').classList.add('show');
+            document.getElementById('queryTags').innerHTML =
+              queries.map(q => `<span class="qtag">${esc(q)}</span>`).join('');
+          }
+          document.getElementById('resultsBar').style.display = 'flex';
+          document.getElementById('resultsCount').textContent = visible.length;
+          document.getElementById('stateBox').style.display = 'none';
+          renderJobs(visible);
+        }).catch(() => {
+          // Server unreachable — fall back to showing unfiltered cached results
+          if (queries?.length) {
+            document.getElementById('queriesBox').classList.add('show');
+            document.getElementById('queryTags').innerHTML =
+              queries.map(q => `<span class="qtag">${esc(q)}</span>`).join('');
+          }
+          document.getElementById('resultsBar').style.display = 'flex';
+          document.getElementById('resultsCount').textContent = jobs.length;
+          document.getElementById('stateBox').style.display = 'none';
+          renderJobs(jobs);
+        });
+      }
+    }
+  } catch (_) {}
+
+  // ── Auth ──────────────────────────────────────────────────────
+
+  async function checkStatus() {
+    try {
+      const { authenticated, setupInProgress, glassdoorAuthenticated, glassdoorSetupInProgress } =
+        await fetch('/api/status').then(r => r.json());
+
+      // LinkedIn
+      const btn   = document.getElementById('authBtn');
+      const label = document.getElementById('authLabel');
+      if (authenticated) {
+        btn.className = 'auth-btn on';
+        label.textContent = 'LinkedIn Connected';
+        if (pollTimer) {
+          clearInterval(pollTimer); pollTimer = null;
+          document.getElementById('modalMsg').textContent = '✅ Connected! You can now search for jobs.';
+          document.getElementById('modalConfirm').disabled = true;
+          document.getElementById('modalCancel').textContent = 'Close';
+          setTimeout(closeModal, 2000);
+        }
+      } else if (setupInProgress) {
+        btn.className = 'auth-btn off';
+        label.textContent = 'Waiting for login…';
+      } else {
+        btn.className = 'auth-btn off';
+        label.textContent = 'Connect LinkedIn';
+      }
+
+      // Glassdoor
+      const gdBtn   = document.getElementById('gdAuthBtn');
+      const gdLabel = document.getElementById('gdAuthLabel');
+      if (glassdoorAuthenticated) {
+        gdBtn.className = 'auth-btn on';
+        gdLabel.textContent = 'Glassdoor Connected';
+        if (gdPollTimer) {
+          clearInterval(gdPollTimer); gdPollTimer = null;
+          document.getElementById('modalMsg').textContent = '✅ Glassdoor connected!';
+          document.getElementById('modalConfirm').disabled = true;
+          document.getElementById('modalCancel').textContent = 'Close';
+          setTimeout(closeModal, 2000);
+        }
+      } else if (glassdoorSetupInProgress) {
+        gdBtn.className = 'auth-btn gd-off';
+        gdLabel.textContent = 'Waiting for login…';
+      } else {
+        gdBtn.className = 'auth-btn gd-off';
+        gdLabel.textContent = 'Connect Glassdoor';
+      }
+    } catch (_) {}
+  }
+
+  function handleAuth() {
+    const btn = document.getElementById('authBtn');
+    if (btn.className.includes('on')) {
+      if (confirm('Disconnect LinkedIn session?')) {
+        fetch('/api/disconnect', { method: 'POST' }).then(checkStatus);
+      }
+      return;
+    }
+    document.getElementById('modalTitle').textContent = 'Connect LinkedIn';
+    document.getElementById('modalMsg').textContent = 'A browser window will open so you can log in to LinkedIn. This is a one-time setup — your session will be saved locally.';
+    document.getElementById('modalConfirm').disabled = false;
+    document.getElementById('modalConfirm').textContent = 'Open Browser';
+    document.getElementById('modalConfirm').onclick = startSetup;
+    document.getElementById('modalCancel').textContent = 'Cancel';
+    document.getElementById('overlay').classList.add('show');
+  }
+
+  function handleGlassdoorAuth() {
+    const btn = document.getElementById('gdAuthBtn');
+    if (btn.className.includes('on')) {
+      if (confirm('Disconnect Glassdoor session?')) {
+        fetch('/api/glassdoor-disconnect', { method: 'POST' }).then(checkStatus);
+      }
+      return;
+    }
+    document.getElementById('modalTitle').textContent = 'Connect Glassdoor';
+    document.getElementById('modalMsg').textContent = 'A browser window will open so you can log in to Glassdoor. Your session will be saved locally.';
+    document.getElementById('modalConfirm').disabled = false;
+    document.getElementById('modalConfirm').textContent = 'Open Browser';
+    document.getElementById('modalConfirm').onclick = startGlassdoorSetup;
+    document.getElementById('modalCancel').textContent = 'Cancel';
+    document.getElementById('overlay').classList.add('show');
+  }
+
+  function closeModal() {
+    document.getElementById('overlay').classList.remove('show');
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    if (gdPollTimer) { clearInterval(gdPollTimer); gdPollTimer = null; }
+  }
+
+  async function startSetup() {
+    document.getElementById('modalConfirm').disabled = true;
+    document.getElementById('modalConfirm').textContent = 'Opening…';
+    document.getElementById('modalMsg').textContent = 'Browser opened — log in to LinkedIn, then return here.';
+    await fetch('/api/setup', { method: 'POST' });
+    pollTimer = setInterval(checkStatus, 2000);
+  }
+
+  async function startGlassdoorSetup() {
+    document.getElementById('modalConfirm').disabled = true;
+    document.getElementById('modalConfirm').textContent = 'Opening…';
+    document.getElementById('modalMsg').textContent = 'Browser opened — log in to Glassdoor, then return here.';
+    await fetch('/api/glassdoor-setup', { method: 'POST' });
+    gdPollTimer = setInterval(checkStatus, 2000);
+  }
+
+  // ── Search ────────────────────────────────────────────────────
+
+  async function runSearch() {
+    const resume    = document.getElementById('resume').value.trim();
+    const location  = document.getElementById('location').value.trim() || 'United Kingdom';
+    const maxResults = parseInt(document.getElementById('maxN').value) || 10;
+
+    if (!resume) { showErr('Please paste your resume text first.'); return; }
+
+    const btn = document.getElementById('searchBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<div class="spin"></div> Searching…';
+
+    clearErr();
+    showState('<div class="spin spin-blue" style="width:34px;height:34px;margin:0 auto 18px"></div><h3>Searching jobs…</h3><p>Checking LinkedIn &amp; Glassdoor, this takes 15–30 seconds</p>');
+    document.getElementById('jobsList').innerHTML = '';
+    document.getElementById('resultsBar').style.display = 'none';
+    document.getElementById('queriesBox').classList.remove('show');
+
+    try {
+      const res  = await fetch('/api/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resume, location, maxResults, extraQueries: customQueries })
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        if (data.needsAuth) {
+          showErr('LinkedIn session expired. Please reconnect.');
+          checkStatus();
+        } else {
+          showErr(data.error || 'Search failed.');
+        }
+        showState(`
+          <svg class="icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+          </svg>
+          <h3>Search failed</h3><p>${esc(data.error || 'Please try again')}</p>`);
+        return;
+      }
+
+      // Show query chips
+      if (data.queries?.length) {
+        document.getElementById('queriesBox').classList.add('show');
+        document.getElementById('queryTags').innerHTML =
+          data.queries.map(q => `<span class="qtag">${esc(q)}</span>`).join('');
+      }
+
+      renderJobs(data.jobs || []);
+
+      // Save results so they survive page navigation
+      try {
+        localStorage.setItem('lj_last_results', JSON.stringify({
+          jobs: data.jobs || [],
+          queries: data.queries || [],
+        }));
+      } catch (_) {}
+
+    } catch (e) {
+      showErr('Network error: ' + e.message);
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = `
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+        </svg>Find Jobs`;
+    }
+  }
+
+  // ── Render ────────────────────────────────────────────────────
+
+  function renderJobs(jobs) {
+    const list = document.getElementById('jobsList');
+    const bar  = document.getElementById('resultsBar');
+
+    if (!jobs.length) {
+      showState(`
+        <svg class="icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+        </svg>
+        <h3>No jobs found</h3>
+        <p>Try a different location or connect LinkedIn / Glassdoor for more results.</p>`);
+      return;
+    }
+
+    document.getElementById('stateBox').style.display = 'none';
+    bar.style.display = 'flex';
+    document.getElementById('resultsCount').textContent = jobs.length;
+
+    list.innerHTML = jobs.map((job, i) => {
+      const init = (job.company || '?').trim().split(/\s+/).slice(0, 2)
+                   .map(w => w[0]).join('').toUpperCase() || '?';
+      const safeUrl   = esc(job.url);
+      const safeTitle = esc(job.title);
+      const safeCo    = esc(job.company || '');
+      const safeId    = esc(job.jobId);
+      const src       = job.source || 'linkedin';
+      const isGD      = src === 'glassdoor';
+
+      return `
+        <div class="job-card" data-job-id="${safeId}" data-source="${src}">
+          <div class="jc-top">
+            <div class="jc-logo">${init}</div>
+            <div class="jc-info">
+              <div class="jc-title" title="${safeTitle}">${safeTitle}</div>
+              <div class="jc-company">${safeCo}</div>
+            </div>
+            <span class="jc-num">#${i + 1}</span>
+          </div>
+
+          <div class="jc-meta">
+            ${job.location ? `
+              <span class="meta-chip">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/>
+                  <circle cx="12" cy="10" r="3"/>
+                </svg>
+                ${esc(job.location)}
+              </span>` : ''}
+            ${job.salary ? `<span class="salary-chip">💰 ${esc(job.salary)}</span>` : ''}
+            ${job.query  ? `<span class="query-chip">${esc(job.query)}</span>` : ''}
+            <span class="badge-src badge-${src}">${isGD ? 'Glassdoor' : 'LinkedIn'}</span>
+          </div>
+
+          <div class="jc-foot">
+            <span class="jc-time">${job.postedAt ? '🕐 ' + esc(job.postedAt) : ''}</span>
+            <div class="jc-actions">
+              <button class="btn-desc" onclick="viewDescription('${safeUrl}','${safeTitle}','${safeCo}')">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                  <polyline points="14 2 14 8 20 8"/>
+                  <line x1="16" y1="13" x2="8" y2="13"/>
+                  <line x1="16" y1="17" x2="8" y2="17"/>
+                </svg>
+                Description
+              </button>
+              ${!isGD ? `<button class="btn-easy-apply" id="apply-btn-${safeId}" onclick="easyApply('${safeUrl}','${safeId}','${safeTitle}')">⚡ Easy Apply</button>` : ''}
+              <button class="btn-mark-applied" onclick="markApplied(event,'${safeId}','${safeTitle}','${safeCo}','${safeUrl}','${esc(job.location||'')}')">
+                ✓ Applied
+              </button>
+              <button class="btn-dismiss" onclick="dismissJob(event,'${safeId}')">
+                ✕ Not a Fit
+              </button>
+              <a class="jc-cta" href="${safeUrl}" target="_blank" rel="noopener noreferrer">
+                ${isGD ? 'Glassdoor' : 'LinkedIn'}
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+                  <polyline points="15 3 21 3 21 9"/>
+                  <line x1="10" y1="14" x2="21" y2="3"/>
+                </svg>
+              </a>
+            </div>
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────
+
+  function showState(html) {
+    const el = document.getElementById('stateBox');
+    el.style.display = 'block';
+    el.innerHTML = html;
+  }
+
+  function showErr(msg) {
+    const el = document.getElementById('errBox');
+    el.textContent = msg;
+    el.classList.add('show');
+  }
+
+  function clearErr() {
+    document.getElementById('errBox').classList.remove('show');
+  }
+
+  function esc(s) {
+    return (s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  // ── Description modal ─────────────────────────────────────────
+
+  async function viewDescription(url, title, company) {
+    document.getElementById('descTitle').textContent   = title;
+    document.getElementById('descCompany').textContent = company;
+    document.getElementById('descLink').href           = url;
+    document.getElementById('descLink').textContent    = url.includes('glassdoor') ? 'View on Glassdoor ↗' : 'View on LinkedIn ↗';
+    document.getElementById('descLoading').style.display  = 'flex';
+    document.getElementById('descContent').style.display  = 'none';
+    document.getElementById('descOverlay').classList.add('show');
+
+    try {
+      const res  = await fetch('/api/job-description', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      });
+      const data = await res.json();
+
+      document.getElementById('descLoading').style.display = 'none';
+      const content = document.getElementById('descContent');
+      content.style.display = 'block';
+
+      if (!res.ok) {
+        content.innerHTML = `<p style="color:var(--red)">${esc(data.error || 'Failed to load description.')}</p>`;
+      } else {
+        // Sanitise: keep only safe tags, strip scripts/on* attrs
+        content.innerHTML = (data.html || '')
+          .replace(/<script[\s\S]*?<\/script>/gi, '')
+          .replace(/\son\w+="[^"]*"/gi, '');
+        // Fix relative links
+        content.querySelectorAll('a').forEach(a => {
+          a.target = '_blank'; a.rel = 'noopener noreferrer';
+          if (a.href && !a.href.startsWith('http')) a.removeAttribute('href');
+        });
+      }
+    } catch (e) {
+      document.getElementById('descLoading').style.display = 'none';
+      document.getElementById('descContent').innerHTML = `<p style="color:var(--red)">Network error: ${esc(e.message)}</p>`;
+      document.getElementById('descContent').style.display = 'block';
+    }
+  }
+
+  function closeDescModal() {
+    document.getElementById('descOverlay').classList.remove('show');
+  }
+
+  // ── Easy Apply modal ──────────────────────────────────────────
+
+  let applyPollTimer = null;
+  let currentApplyJobId = null;
+
+  async function easyApply(url, jobId, title) {
+    currentApplyJobId = jobId;
+
+    document.getElementById('applyIcon').textContent          = '⚡';
+    document.getElementById('applyTitle').textContent         = 'Easy Apply';
+    document.getElementById('applyJobName').textContent       = title;
+    document.getElementById('applyMsg').textContent           = 'Starting automation…';
+    document.getElementById('applySpinWrap').style.display    = 'block';
+    document.getElementById('applyOverlay').classList.add('show');
+
+    const btn = document.getElementById(`apply-btn-${jobId}`);
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Applying…'; }
+
+    try {
+      const res  = await fetch('/api/easy-apply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url, jobId }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setApplyDone('error', data.error || 'Failed to start.');
+        if (btn) { btn.disabled = false; btn.innerHTML = '⚡ Easy Apply'; }
+        return;
+      }
+
+      // Poll for status
+      applyPollTimer = setInterval(() => pollApplyStatus(jobId, btn), 2000);
+
+    } catch (e) {
+      setApplyDone('error', 'Network error: ' + e.message);
+      if (btn) { btn.disabled = false; btn.innerHTML = '⚡ Easy Apply'; }
+    }
+  }
+
+  async function pollApplyStatus(jobId, btn) {
+    try {
+      const data = await fetch(`/api/apply-status/${jobId}`).then(r => r.json());
+      document.getElementById('applyMsg').textContent = data.message || '';
+
+      if (data.state === 'success') {
+        clearInterval(applyPollTimer);
+        setApplyDone('success', data.message);
+        if (btn) { btn.disabled = true; btn.innerHTML = '✅ Applied'; }
+      } else if (data.state === 'error') {
+        clearInterval(applyPollTimer);
+        setApplyDone('error', data.message);
+        if (btn) { btn.disabled = false; btn.innerHTML = '⚡ Easy Apply'; }
+      } else if (data.state === 'partial') {
+        clearInterval(applyPollTimer);
+        setApplyDone('partial', data.message);
+        if (btn) { btn.disabled = false; btn.innerHTML = '⚡ Easy Apply'; }
+      }
+    } catch (_) {}
+  }
+
+  function setApplyDone(state, msg) {
+    document.getElementById('applySpinWrap').style.display = 'none';
+    document.getElementById('applyMsg').textContent = msg;
+    const icons = { success: '✅', error: '❌', partial: '⚠️' };
+    document.getElementById('applyIcon').textContent = icons[state] || '⚡';
+  }
+
+  function closeApplyModal() {
+    clearInterval(applyPollTimer);
+    document.getElementById('applyOverlay').classList.remove('show');
+  }
+
+  // ── Applied / Dismiss ─────────────────────────────────────────
+
+  function removeCard(jobId) {
+    const card = document.querySelector(`[data-job-id="${jobId}"]`);
+    if (!card) return;
+    // Sync localStorage immediately — before animation — so a page reload never restores this job
+    try {
+      const saved = localStorage.getItem('lj_last_results');
+      if (saved) {
+        const data = JSON.parse(saved);
+        data.jobs = data.jobs.filter(j => j.jobId !== jobId);
+        localStorage.setItem('lj_last_results', JSON.stringify(data));
+      }
+    } catch (_) {}
+    card.classList.add('removing');
+    card.addEventListener('animationend', () => {
+      card.remove();
+      const remaining = document.querySelectorAll('.job-card').length;
+      const countEl = document.getElementById('resultsCount');
+      if (countEl) countEl.textContent = remaining;
+      if (remaining === 0) {
+        document.getElementById('resultsBar').style.display = 'none';
+        showState(`<svg class="icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+        </svg><h3>All done!</h3><p>No more jobs to review. Run a new search.</p>`);
+      }
+    }, { once: true });
+  }
+
+  async function markApplied(e, jobId, title, company, url, location) {
+    e.stopPropagation();
+    await fetch('/api/applied', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId, title, company, url, location }),
+    });
+    removeCard(jobId);
+  }
+
+  async function dismissJob(e, jobId) {
+    e.stopPropagation();
+    await fetch('/api/dismiss', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId }),
+    });
+    removeCard(jobId);
+  }
+
+</script>
+
+</body>
+</html>
