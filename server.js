@@ -6,6 +6,7 @@ const fs = require('fs');
 const app = express();
 const PORT = 3333;
 const AUTH_FILE = path.join(__dirname, '.auth.json');
+const LI_PROFILE_DIR = path.join(__dirname, '.li-profile');
 const DATA_FILE = path.join(__dirname, '.job-data.json');
 const GLASSDOOR_AUTH_FILE = path.join(__dirname, '.glassdoor-auth.json');
 
@@ -89,21 +90,17 @@ app.post('/api/setup', (req, res) => {
 
   // Run setup in background — don't await
   (async () => {
-    let browser;
+    let ctx;
     try {
-      browser = await chromium.launch({
+      // Persistent profile so LinkedIn treats us as a returning browser, not a new device
+      ctx = await chromium.launchPersistentContext(LI_PROFILE_DIR, {
         headless: false,
         channel: 'chrome',
         args: ['--start-maximized', '--disable-blink-features=AutomationControlled'],
         ignoreDefaultArgs: ['--enable-automation'],
+        viewport: null,
       });
-      const context = await browser.newContext({ viewport: null });
-      const page = await context.newPage();
-
-      // Hide webdriver flag so LinkedIn doesn't block login
-      await page.addInitScript(() => {
-        Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-      });
+      const page = await ctx.newPage();
 
       await page.goto('https://www.linkedin.com/login');
 
@@ -112,20 +109,22 @@ app.post('/api/setup', (req, res) => {
         return s.includes('/feed') || s.includes('/mynetwork') || s.includes('/jobs/');
       }, { timeout: 300_000 });
 
-      await context.storageState({ path: AUTH_FILE });
+      // Touch AUTH_FILE as a "logged in" marker
+      fs.writeFileSync(AUTH_FILE, JSON.stringify({ savedAt: new Date().toISOString() }));
       setupStatus = { inProgress: false, message: 'Connected!' };
-      console.log('✓ LinkedIn auth saved to .auth.json');
+      console.log('✓ LinkedIn profile saved to .li-profile/');
     } catch (err) {
       setupStatus = { inProgress: false, message: `Setup failed: ${err.message}` };
       console.error('Setup error:', err.message);
     } finally {
-      if (browser) await browser.close().catch(() => {});
+      if (ctx) await ctx.close().catch(() => {});
     }
   })();
 });
 
 app.post('/api/disconnect', (req, res) => {
   if (fs.existsSync(AUTH_FILE)) fs.unlinkSync(AUTH_FILE);
+  if (fs.existsSync(LI_PROFILE_DIR)) fs.rmSync(LI_PROFILE_DIR, { recursive: true, force: true });
   res.json({ success: true });
 });
 
@@ -162,7 +161,7 @@ app.post('/api/glassdoor-setup', (req, res) => {
       gdSetupStatus = { inProgress: false, message: `Setup failed: ${err.message}` };
       console.error('Glassdoor setup error:', err.message);
     } finally {
-      if (browser) await browser.close().catch(() => {});
+      if (browser) await ctx.close().catch(() => {});
     }
   })();
 });
@@ -292,7 +291,7 @@ async function searchLinkedIn(queries, location, maxResults, hiddenIds) {
     }
     await browser.close();
   } catch (err) {
-    if (browser) await browser.close().catch(() => {});
+    if (browser) await ctx.close().catch(() => {});
     console.error('LinkedIn search error:', err.message);
   }
   return allJobs;
@@ -388,7 +387,7 @@ async function searchGlassdoor(queries, location, maxResults, hiddenIds) {
     }
     await browser.close();
   } catch (err) {
-    if (browser) await browser.close().catch(() => {});
+    if (browser) await ctx.close().catch(() => {});
     console.error('Glassdoor search error:', err.message);
   }
   return allJobs;
@@ -478,7 +477,7 @@ async function fetchLinkedInDescription(url, res) {
   } catch (err) {
     res.status(500).json({ error: err.message });
   } finally {
-    if (browser) await browser.close().catch(() => {});
+    if (browser) await ctx.close().catch(() => {});
   }
 }
 
@@ -523,7 +522,7 @@ async function fetchGlassdoorDescription(url, res) {
   } catch (err) {
     res.status(500).json({ error: err.message });
   } finally {
-    if (browser) await browser.close().catch(() => {});
+    if (browser) await ctx.close().catch(() => {});
   }
 }
 
@@ -549,38 +548,100 @@ app.post('/api/easy-apply', async (req, res) => {
   res.json({ started: true });
 
   (async () => {
-    let browser;
+    let ctx;
     try {
-      browser = await chromium.launch({ headless: false, args: ['--start-maximized'] });
-      const ctx = await browser.newContext({ storageState: AUTH_FILE, viewport: null });
+      // Use the same persistent Chrome profile as setup — LinkedIn sees a returning browser
+      ctx = await chromium.launchPersistentContext(LI_PROFILE_DIR, {
+        headless: false,
+        channel: 'chrome',
+        args: ['--start-maximized', '--disable-blink-features=AutomationControlled'],
+        ignoreDefaultArgs: ['--enable-automation'],
+        viewport: null,
+      });
+
       const page = await ctx.newPage();
 
       applyJobs[jobId].message = 'Opening job page…';
       await page.goto(url, { waitUntil: 'domcontentloaded' });
-      await page.waitForTimeout(2500);
+      await page.waitForTimeout(3500);
 
-      // Find Easy Apply button
+      // Check where LinkedIn landed us after navigation
+      const finalUrl = page.url();
+      if (finalUrl.includes('/login') || finalUrl.includes('/authwall') || finalUrl.includes('/checkpoint')) {
+        if (fs.existsSync(AUTH_FILE)) fs.unlinkSync(AUTH_FILE);
+        applyJobs[jobId] = { state: 'error', message: 'LinkedIn session expired. Please reconnect LinkedIn and try again.' };
+        await ctx.close().catch(() => {});
+        return;
+      }
+      if (!finalUrl.includes('/jobs/view/')) {
+        applyJobs[jobId] = { state: 'error', message: 'This job posting is no longer available on LinkedIn — it may have been filled or removed.' };
+        await ctx.close().catch(() => {});
+        return;
+      }
+
+      // Find Easy Apply button — LinkedIn uses various selectors and aria-labels
       applyJobs[jobId].message = 'Looking for Easy Apply…';
-      const applyBtn = await page.waitForSelector(
-        '.jobs-apply-button, [data-control-name*="apply"], button:has-text("Easy Apply")',
-        { timeout: 10000 }
-      ).catch(() => null);
+      const EASY_APPLY_SELECTORS = [
+        'a[aria-label*="Easy Apply"]',
+        'button[aria-label*="Easy Apply"]',
+        '.jobs-apply-button--top-card',
+        '.jobs-s-apply button',
+        'button.jobs-apply-button',
+        '.jobs-apply-button',
+        'button:has-text("Easy Apply")',
+        'a:has-text("Easy Apply")',
+        '[data-control-name*="apply"]',
+      ];
+
+      let applyBtn = null;
+      for (const sel of EASY_APPLY_SELECTORS) {
+        applyBtn = await page.$(sel).catch(() => null);
+        if (applyBtn) break;
+      }
+
+      // If not found yet, wait a bit more and retry (page might still be loading)
+      if (!applyBtn) {
+        await page.waitForTimeout(2000);
+        for (const sel of EASY_APPLY_SELECTORS) {
+          applyBtn = await page.$(sel).catch(() => null);
+          if (applyBtn) break;
+        }
+      }
 
       if (!applyBtn) {
         applyJobs[jobId] = { state: 'error', message: 'Easy Apply button not found. This job may require applying on the company site.' };
-        await browser.close().catch(() => {});
+        await ctx.close().catch(() => {});
         return;
       }
 
-      const btnText = await applyBtn.textContent().catch(() => '');
-      if (!btnText.includes('Easy Apply')) {
+      const btnText = (await applyBtn.textContent().catch(() => '') || '').trim();
+      const ariaLabel = (await applyBtn.getAttribute('aria-label').catch(() => '') || '').trim();
+      const isEasyApply = /easy apply/i.test(btnText) || /easy apply/i.test(ariaLabel);
+
+      if (!isEasyApply) {
         applyJobs[jobId] = { state: 'error', message: 'This job does not support Easy Apply — it redirects to the company website.' };
-        await browser.close().catch(() => {});
+        await ctx.close().catch(() => {});
         return;
       }
 
-      await applyBtn.click();
-      await page.waitForTimeout(2000);
+      // Navigate directly to apply URL — more reliable than clicking <a> and waiting
+      applyJobs[jobId].message = 'Opening apply form…';
+      const applyHref = await applyBtn.getAttribute('href').catch(() => null);
+      if (applyHref) {
+        await page.goto(applyHref, { waitUntil: 'domcontentloaded' });
+      } else {
+        await applyBtn.click();
+      }
+
+      // Wait for the form to actually render (not a fixed timeout)
+      const NAV_SELECTOR = 'button[aria-label="Continue to next step"], button[aria-label="Review your application"], button[aria-label="Submit application"]';
+      applyJobs[jobId].message = 'Waiting for form to load…';
+      try {
+        await page.waitForSelector(NAV_SELECTOR, { timeout: 15000 });
+      } catch {
+        applyJobs[jobId] = { state: 'partial', message: 'Apply form did not load — please complete manually in the browser window.' };
+        return;
+      }
 
       // Multi-step form loop
       const MAX_STEPS = 10;
@@ -591,49 +652,73 @@ app.post('/api/easy-apply', async (req, res) => {
         const submitBtn = await page.$('button[aria-label="Submit application"]').catch(() => null);
         if (submitBtn) {
           applyJobs[jobId].message = 'Submitting application…';
+          await submitBtn.scrollIntoViewIfNeeded().catch(() => {});
           await submitBtn.click();
-          await page.waitForTimeout(3000);
+          await page.waitForTimeout(2000);
           applyJobs[jobId] = { state: 'success', message: 'Application submitted successfully! 🎉' };
-          await page.waitForTimeout(10000).catch(() => {});
-          await browser.close().catch(() => {});
+          await ctx.close().catch(() => {});
           return;
         }
 
-        const nextBtn = await page.$(
-          'button[aria-label="Continue to next step"], button[aria-label="Review your application"]'
-        ).catch(() => null);
+        const nextBtn = await page.$(NAV_SELECTOR).catch(() => null);
 
         if (!nextBtn) {
           applyJobs[jobId] = { state: 'partial', message: 'Reached a step that needs your input — please complete it in the browser window.' };
-          // Keep browser open for manual completion
           return;
         }
 
+        await nextBtn.scrollIntoViewIfNeeded().catch(() => {});
         await nextBtn.click();
-        await page.waitForTimeout(1500);
+        // Wait for next step to render instead of fixed sleep
+        await page.waitForTimeout(500);
+        await page.waitForSelector(NAV_SELECTOR, { timeout: 8000 }).catch(() => {});
       }
 
       applyJobs[jobId] = { state: 'partial', message: 'Form has many steps — please finish in the browser window.' };
     } catch (err) {
       applyJobs[jobId] = { state: 'error', message: `Error: ${err.message}` };
-      if (browser) await browser.close().catch(() => {});
+      if (ctx) await ctx.close().catch(() => {});
     }
   })();
 });
 
 async function autoFillStep(page) {
   try {
-    // Yes/No radio buttons
+    // ── Known answers (never ask the user) ────────────────────────────────
+    const TEXT_ANSWERS = [
+      { match: /linkedin profile/i,                         value: 'https://www.linkedin.com/in/irina-zhuravleva-23576925b/' },
+      { match: /salary expectation/i,                       value: '50 000' },
+      { match: /currently based|living in the uk/i,         value: 'Yes' },
+      { match: /notice period/i,                            value: '1 month' },
+    ];
+
+    // Fill text inputs by label
+    const textInputs = await page.$$('input[type="text"], input:not([type])');
+    for (const inp of textInputs) {
+      const label = await inp.evaluate(el => {
+        return el.labels?.[0]?.textContent?.trim() ||
+               el.getAttribute('aria-label') ||
+               el.getAttribute('placeholder') || '';
+      }).catch(() => '');
+      const val = await inp.inputValue().catch(() => '');
+      if (!val) {
+        const match = TEXT_ANSWERS.find(a => a.match.test(label));
+        if (match) await inp.fill(match.value).catch(() => {});
+      }
+    }
+
+    // Yes/No radio buttons (fieldsets)
     const fieldsets = await page.$$('fieldset');
     for (const fs of fieldsets) {
       const legend = await fs.$eval('legend', el => el.textContent.trim()).catch(() => '');
 
-      if (/authorized|legally (allowed|eligible|permitted)/i.test(legend)) {
+      if (/sponsor|visa/i.test(legend)) {
+        // User wants Yes for visa/sponsorship
         const yes = await fs.$('label:has-text("Yes")');
         if (yes) await yes.click().catch(() => {});
-      } else if (/sponsor|visa/i.test(legend)) {
-        const no = await fs.$('label:has-text("No")');
-        if (no) await no.click().catch(() => {});
+      } else if (/authorized|legally (allowed|eligible|permitted)/i.test(legend)) {
+        const yes = await fs.$('label:has-text("Yes")');
+        if (yes) await yes.click().catch(() => {});
       } else if (/currently (in|located|based)|comfortable|agree|willing/i.test(legend)) {
         const yes = await fs.$('label:has-text("Yes")');
         if (yes) await yes.click().catch(() => {});

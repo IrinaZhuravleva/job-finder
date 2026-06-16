@@ -224,7 +224,7 @@
     .err-box.show { display: block; }
 
     /* ── Results ─────────────────────────────────────────── */
-    .results-area {}
+    .results-area { min-width: 0; }
 
     .results-bar {
       display: flex;
@@ -462,6 +462,11 @@
 
     /* ── Apply progress modal ────────────────────────────── */
     .apply-modal { max-width: 420px; width: 92%; }
+    .apply-modal.success-state { border-top: 4px solid var(--green); }
+    .apply-modal .success-detail { font-size: 15px; color: var(--text); font-weight: 500; margin-bottom: 6px; }
+    .apply-modal .success-sub   { font-size: 13px; color: var(--muted); margin-bottom: 20px; }
+    .apply-modal .auto-close-bar { height: 3px; background: var(--green-bg); border-radius: 2px; margin-bottom: 16px; overflow: hidden; }
+    .apply-modal .auto-close-bar span { display: block; height: 100%; background: var(--green); transition: width linear; }
     .apply-steps { margin: 0 0 18px; text-align: left; }
     .step-line {
       display: flex; align-items: center; gap: 10px;
@@ -544,6 +549,15 @@
       .layout { grid-template-columns: 1fr; }
       .panel  { position: static; }
     }
+
+    @media (max-width: 600px) {
+      .header-sub        { display: none; }
+      .header-right .applied-link span { display: none; }
+      #gdAuthLabel, #authLabel { display: none; }
+      .auth-btn          { padding: 7px 10px; }
+      header             { padding: 0 14px; gap: 8px; }
+    }
+
   </style>
 </head>
 <body>
@@ -564,7 +578,7 @@
   </div>
   <p class="header-sub">Search LinkedIn &amp; Glassdoor by resume</p>
   <div class="header-right">
-    <a href="/applied" style="font-size:13px;font-weight:600;color:var(--muted);text-decoration:none;display:flex;align-items:center;gap:5px;" title="View applied jobs">
+    <a href="/applied" class="applied-link" style="font-size:13px;font-weight:600;color:var(--muted);text-decoration:none;display:flex;align-items:center;gap:5px;" title="View applied jobs">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
         <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
       </svg>
@@ -690,6 +704,11 @@
       <div class="spin spin-blue" style="width:28px;height:28px;margin:0 auto"></div>
     </div>
     <p id="applyMsg" style="font-size:14px;color:var(--muted);margin-bottom:20px;line-height:1.5"></p>
+    <div id="applySuccessDetail" style="display:none">
+      <p class="success-detail" id="applySuccessTitle"></p>
+      <p class="success-sub" id="applySuccessCo"></p>
+      <div class="auto-close-bar"><span id="applyCloseBar" style="width:100%"></span></div>
+    </div>
     <div class="modal-actions">
       <button class="btn-cancel" onclick="closeApplyModal()">Close</button>
     </div>
@@ -1051,7 +1070,7 @@
                 </svg>
                 Description
               </button>
-              ${!isGD ? `<button class="btn-easy-apply" id="apply-btn-${safeId}" onclick="easyApply('${safeUrl}','${safeId}','${safeTitle}')">⚡ Easy Apply</button>` : ''}
+              ${!isGD ? `<button class="btn-easy-apply" id="apply-btn-${safeId}" onclick="easyApply('${safeUrl}','${safeId}','${safeTitle}','${safeCo}','${esc(job.location||'')}')">⚡ Easy Apply</button>` : ''}
               <button class="btn-mark-applied" onclick="markApplied(event,'${safeId}','${safeTitle}','${safeCo}','${safeUrl}','${esc(job.location||'')}')">
                 ✓ Applied
               </button>
@@ -1146,14 +1165,19 @@
   let applyPollTimer = null;
   let currentApplyJobId = null;
 
-  async function easyApply(url, jobId, title) {
+  let currentApplyMeta = {};
+
+  async function easyApply(url, jobId, title, company, location) {
     currentApplyJobId = jobId;
+    currentApplyMeta  = { jobId, title, company, url, location };
 
     document.getElementById('applyIcon').textContent          = '⚡';
     document.getElementById('applyTitle').textContent         = 'Easy Apply';
     document.getElementById('applyJobName').textContent       = title;
     document.getElementById('applyMsg').textContent           = 'Starting automation…';
     document.getElementById('applySpinWrap').style.display    = 'block';
+    document.getElementById('applySuccessDetail').style.display = 'none';
+    document.querySelector('.apply-modal').classList.remove('success-state');
     document.getElementById('applyOverlay').classList.add('show');
 
     const btn = document.getElementById(`apply-btn-${jobId}`);
@@ -1189,7 +1213,15 @@
 
       if (data.state === 'success') {
         clearInterval(applyPollTimer);
-        setApplyDone('success', data.message);
+        const m = currentApplyMeta;
+        // Save to Applied Jobs and remove card
+        await fetch('/api/applied', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jobId: m.jobId, title: m.title, company: m.company, url: m.url, location: m.location }),
+        }).catch(() => {});
+        removeCard(m.jobId);
+        setApplyDone('success', m.title, m.company);
         if (btn) { btn.disabled = true; btn.innerHTML = '✅ Applied'; }
       } else if (data.state === 'error') {
         clearInterval(applyPollTimer);
@@ -1203,11 +1235,32 @@
     } catch (_) {}
   }
 
-  function setApplyDone(state, msg) {
+  function setApplyDone(state, msgOrTitle, company) {
     document.getElementById('applySpinWrap').style.display = 'none';
-    document.getElementById('applyMsg').textContent = msg;
     const icons = { success: '✅', error: '❌', partial: '⚠️' };
     document.getElementById('applyIcon').textContent = icons[state] || '⚡';
+
+    if (state === 'success') {
+      document.getElementById('applyTitle').textContent = 'Application Submitted!';
+      document.getElementById('applyMsg').textContent   = 'Your application has been sent successfully.';
+      document.getElementById('applySuccessTitle').textContent = msgOrTitle || '';
+      document.getElementById('applySuccessCo').textContent   = company || '';
+      document.getElementById('applySuccessDetail').style.display = 'block';
+      document.querySelector('.apply-modal').classList.add('success-state');
+      // Auto-close with animated bar
+      const bar = document.getElementById('applyCloseBar');
+      const DURATION = 5000;
+      bar.style.transition = 'none';
+      bar.style.width = '100%';
+      requestAnimationFrame(() => {
+        bar.style.transition = `width ${DURATION}ms linear`;
+        bar.style.width = '0%';
+      });
+      setTimeout(() => closeApplyModal(), DURATION);
+    } else {
+      document.getElementById('applyMsg').textContent = msgOrTitle;
+      document.getElementById('applySuccessDetail').style.display = 'none';
+    }
   }
 
   function closeApplyModal() {
