@@ -710,6 +710,7 @@
       <div class="auto-close-bar"><span id="applyCloseBar" style="width:100%"></span></div>
     </div>
     <div class="modal-actions">
+      <button class="btn-confirm" id="applyMarkAppliedBtn" style="display:none" onclick="markApplyManual()">✓ I Applied</button>
       <button class="btn-cancel" onclick="closeApplyModal()">Close</button>
     </div>
   </div>
@@ -788,9 +789,10 @@
     if (saved) {
       const { jobs, queries } = JSON.parse(saved);
       if (jobs?.length) {
-        fetch('/api/hidden-ids').then(r => r.json()).then(hiddenIds => {
-          const hiddenSet = new Set(hiddenIds);
-          const visible = jobs.filter(j => !hiddenSet.has(j.jobId));
+        fetch('/api/hidden-ids').then(r => r.json()).then(({ ids, companies }) => {
+          const hiddenIds = new Set(ids);
+          const hiddenCompanies = new Set(companies);
+          const visible = jobs.filter(j => !hiddenIds.has(j.jobId) && !hiddenCompanies.has(j.company?.toLowerCase()));
           // Keep localStorage in sync if any jobs were filtered out
           if (visible.length !== jobs.length) {
             try {
@@ -1070,11 +1072,11 @@
                 </svg>
                 Description
               </button>
-              ${!isGD ? `<button class="btn-easy-apply" id="apply-btn-${safeId}" onclick="easyApply('${safeUrl}','${safeId}','${safeTitle}','${safeCo}','${esc(job.location||'')}')">⚡ Easy Apply</button>` : ''}
+              <button class="btn-easy-apply" id="apply-btn-${safeId}" onclick="easyApply('${safeUrl}','${safeId}','${safeTitle}','${safeCo}','${esc(job.location||'')}')">⚡ Easy Apply</button>
               <button class="btn-mark-applied" onclick="markApplied(event,'${safeId}','${safeTitle}','${safeCo}','${safeUrl}','${esc(job.location||'')}')">
                 ✓ Applied
               </button>
-              <button class="btn-dismiss" onclick="dismissJob(event,'${safeId}')">
+              <button class="btn-dismiss" onclick="dismissJob(event,'${safeId}','${safeCo}')">
                 ✕ Not a Fit
               </button>
               <a class="jc-cta" href="${safeUrl}" target="_blank" rel="noopener noreferrer">
@@ -1177,6 +1179,7 @@
     document.getElementById('applyMsg').textContent           = 'Starting automation…';
     document.getElementById('applySpinWrap').style.display    = 'block';
     document.getElementById('applySuccessDetail').style.display = 'none';
+    document.getElementById('applyMarkAppliedBtn').style.display = 'none';
     document.querySelector('.apply-modal').classList.remove('success-state');
     document.getElementById('applyOverlay').classList.add('show');
 
@@ -1197,8 +1200,20 @@
         return;
       }
 
-      // Poll for status
+      // Poll for status — auto-stop after 3 minutes
       applyPollTimer = setInterval(() => pollApplyStatus(jobId, btn), 2000);
+      setTimeout(() => {
+        if (applyPollTimer) {
+          clearInterval(applyPollTimer);
+          applyPollTimer = null;
+          // Only act if still in loading state
+          if (document.getElementById('applySpinWrap').style.display !== 'none') {
+            setApplyDone('partial', 'Taking longer than expected — please check the browser window or try again.');
+            document.getElementById('applyMarkAppliedBtn').style.display = 'inline-flex';
+            if (btn) { btn.disabled = false; btn.innerHTML = '⚡ Easy Apply'; }
+          }
+        }
+      }, 3 * 60 * 1000);
 
     } catch (e) {
       setApplyDone('error', 'Network error: ' + e.message);
@@ -1209,6 +1224,17 @@
   async function pollApplyStatus(jobId, btn) {
     try {
       const data = await fetch(`/api/apply-status/${jobId}`).then(r => r.json());
+
+      if (data.state === 'idle') {
+        // Server lost state (restarted) — treat as error
+        clearInterval(applyPollTimer);
+        applyPollTimer = null;
+        setApplyDone('error', 'Connection lost — the server may have restarted. Please try again.');
+        document.getElementById('applyMarkAppliedBtn').style.display = 'inline-flex';
+        if (btn) { btn.disabled = false; btn.innerHTML = '⚡ Easy Apply'; }
+        return;
+      }
+
       document.getElementById('applyMsg').textContent = data.message || '';
 
       if (data.state === 'success') {
@@ -1223,13 +1249,26 @@
         removeCard(m.jobId);
         setApplyDone('success', m.title, m.company);
         if (btn) { btn.disabled = true; btn.innerHTML = '✅ Applied'; }
+      } else if (data.state === 'already_applied') {
+        clearInterval(applyPollTimer);
+        const m = currentApplyMeta;
+        await fetch('/api/applied', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jobId: m.jobId, title: m.title, company: m.company, url: m.url, location: m.location }),
+        }).catch(() => {});
+        removeCard(m.jobId);
+        setApplyDone('already_applied', m.title, m.company);
+        if (btn) { btn.disabled = true; btn.innerHTML = '✅ Applied'; }
       } else if (data.state === 'error') {
         clearInterval(applyPollTimer);
         setApplyDone('error', data.message);
+        document.getElementById('applyMarkAppliedBtn').style.display = 'inline-flex';
         if (btn) { btn.disabled = false; btn.innerHTML = '⚡ Easy Apply'; }
       } else if (data.state === 'partial') {
         clearInterval(applyPollTimer);
         setApplyDone('partial', data.message);
+        document.getElementById('applyMarkAppliedBtn').style.display = 'inline-flex';
         if (btn) { btn.disabled = false; btn.innerHTML = '⚡ Easy Apply'; }
       }
     } catch (_) {}
@@ -1237,12 +1276,14 @@
 
   function setApplyDone(state, msgOrTitle, company) {
     document.getElementById('applySpinWrap').style.display = 'none';
-    const icons = { success: '✅', error: '❌', partial: '⚠️' };
+    const icons = { success: '✅', error: '❌', partial: '⚠️', already_applied: '✅' };
     document.getElementById('applyIcon').textContent = icons[state] || '⚡';
 
-    if (state === 'success') {
-      document.getElementById('applyTitle').textContent = 'Application Submitted!';
-      document.getElementById('applyMsg').textContent   = 'Your application has been sent successfully.';
+    if (state === 'success' || state === 'already_applied') {
+      document.getElementById('applyTitle').textContent = state === 'already_applied'
+        ? 'Already Applied!' : 'Application Submitted!';
+      document.getElementById('applyMsg').textContent = state === 'already_applied'
+        ? 'Application already submitted — moved to Applied Jobs.' : 'Your application has been sent successfully.';
       document.getElementById('applySuccessTitle').textContent = msgOrTitle || '';
       document.getElementById('applySuccessCo').textContent   = company || '';
       document.getElementById('applySuccessDetail').style.display = 'block';
@@ -1261,6 +1302,20 @@
       document.getElementById('applyMsg').textContent = msgOrTitle;
       document.getElementById('applySuccessDetail').style.display = 'none';
     }
+  }
+
+  async function markApplyManual() {
+    const m = currentApplyMeta;
+    if (!m) return;
+    await fetch('/api/applied', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId: m.jobId, title: m.title, company: m.company, url: m.url, location: m.location }),
+    }).catch(() => {});
+    removeCard(m.jobId);
+    const btn = document.getElementById(`apply-btn-${m.jobId}`);
+    if (btn) { btn.disabled = true; btn.innerHTML = '✅ Applied'; }
+    setApplyDone('success', m.title, m.company);
   }
 
   function closeApplyModal() {
@@ -1307,12 +1362,12 @@
     removeCard(jobId);
   }
 
-  async function dismissJob(e, jobId) {
+  async function dismissJob(e, jobId, company) {
     e.stopPropagation();
     await fetch('/api/dismiss', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jobId }),
+      body: JSON.stringify({ jobId, company }),
     });
     removeCard(jobId);
   }

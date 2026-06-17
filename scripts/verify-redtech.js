@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
   await page.waitForTimeout(1000);
 
   await page.evaluate(() => {
-    const fakeJob = {
+    const testJob = {
       jobId: 'test-redtech-real',
       title: 'Software Engineer in Test',
       company: 'RedTech Recruitment',
@@ -20,31 +20,33 @@ const { chromium } = require('playwright');
     };
     const existing = JSON.parse(localStorage.getItem('lj_last_results') || '{"jobs":[],"queries":[]}');
     existing.jobs = existing.jobs.filter(j => j.jobId !== 'test-redtech-real');
-    existing.jobs.unshift(fakeJob);
+    existing.jobs.unshift(testJob);
     localStorage.setItem('lj_last_results', JSON.stringify(existing));
   });
 
   await page.reload();
   await page.waitForTimeout(1500);
 
-  console.log('Clicking Easy Apply...');
   const applyBtn = await page.$('#apply-btn-test-redtech-real');
   if (!applyBtn) { console.error('Button not found!'); await browser.close(); process.exit(1); }
+
   await applyBtn.click();
+  console.log('Clicked Easy Apply on RedTech...');
 
-  // Wait for final state
-  await page.waitForFunction(() => {
-    const icon = document.getElementById('applyIcon')?.textContent || '';
-    return icon === '❌' || icon === '✅' || icon === '⚠️';
-  }, { timeout: 60000 });
-
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: '/tmp/rt-chrome-result.png' });
-
-  const icon = await page.$eval('#applyIcon', el => el.textContent);
-  const msg  = await page.$eval('#applyMsg',  el => el.textContent);
-  console.log('Icon:', icon);
-  console.log('Message:', msg);
+  for (let i = 0; i < 50; i++) {
+    await page.waitForTimeout(3000);
+    const data = await page.evaluate(async () => {
+      const r = await fetch('/api/apply-status/test-redtech-real');
+      return r.json();
+    });
+    console.log(`[${(i+1)*3}s] state=${data.state} msg="${data.message}"`);
+    if (data.state !== 'running' && data.state !== 'idle') {
+      console.log('\nFINAL:', data.state, '-', data.message);
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: '/tmp/rt-final2.png' });
+      break;
+    }
+  }
 
   await browser.close();
 })();

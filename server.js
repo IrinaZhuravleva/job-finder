@@ -2,11 +2,13 @@ const express = require('express');
 const { chromium } = require('playwright');
 const path = require('path');
 const fs = require('fs');
+const { execSync } = require('child_process');
 
 const app = express();
 const PORT = 3333;
 const AUTH_FILE = path.join(__dirname, '.auth.json');
 const LI_PROFILE_DIR = path.join(__dirname, '.li-profile');
+const GD_PROFILE_DIR = path.join(__dirname, '.gd-profile');
 const DATA_FILE = path.join(__dirname, '.job-data.json');
 const GLASSDOOR_AUTH_FILE = path.join(__dirname, '.glassdoor-auth.json');
 
@@ -23,6 +25,14 @@ function saveData(data) {
 
 let setupStatus = { inProgress: false, message: '' };
 let gdSetupStatus = { inProgress: false, message: '' };
+
+function killProfileChrome() {
+  try { execSync(`pkill -f "${LI_PROFILE_DIR}"`, { stdio: 'ignore' }); } catch (_) {}
+}
+function killGlassdoorChrome() {
+  try { execSync(`pkill -f "${GD_PROFILE_DIR}"`, { stdio: 'ignore' }); } catch (_) {}
+}
+async function waitMs(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 // ─── Resume → search queries ───────────────────────────────────────────────
 
@@ -92,6 +102,9 @@ app.post('/api/setup', (req, res) => {
   (async () => {
     let ctx;
     try {
+      // Kill any Chrome that still holds the profile lock from a previous session
+      killProfileChrome();
+      await waitMs(600);
       // Persistent profile so LinkedIn treats us as a returning browser, not a new device
       ctx = await chromium.launchPersistentContext(LI_PROFILE_DIR, {
         headless: false,
@@ -136,38 +149,45 @@ app.post('/api/glassdoor-setup', (req, res) => {
   res.json({ message: 'Browser opened. Please log in to Glassdoor.' });
 
   (async () => {
-    let browser;
+    let ctx;
     try {
-      browser = await chromium.launch({
+      killGlassdoorChrome();
+      await waitMs(600);
+      ctx = await chromium.launchPersistentContext(GD_PROFILE_DIR, {
         headless: false,
         channel: 'chrome',
         args: ['--start-maximized', '--disable-blink-features=AutomationControlled'],
         ignoreDefaultArgs: ['--enable-automation'],
+        viewport: null,
       });
-      const context = await browser.newContext({ viewport: null });
-      const page = await context.newPage();
-      await page.addInitScript(() => {
-        Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-      });
+      const page = await ctx.newPage();
       await page.goto('https://www.glassdoor.co.uk/profile/login_input.htm');
+      // Wait until we land on a real Glassdoor page (jobs, profile, etc.) — not login, captcha, or challenge pages
       await page.waitForURL(url => {
         const s = url.toString();
-        return s.includes('glassdoor') && !s.includes('login') && !s.includes('signin') && !s.includes('register');
+        return s.includes('glassdoor') &&
+          !s.includes('login') && !s.includes('signin') && !s.includes('register') &&
+          !s.includes('captcha') && !s.includes('challenge') && !s.includes('checkpoint') &&
+          (s.includes('/Jobs/') || s.includes('/jobs/') || s.includes('/member/') ||
+           s.includes('/profile/') || s.includes('/index.htm') || s.includes('glassdoor.co.uk/'));
       }, { timeout: 300_000 });
-      await context.storageState({ path: GLASSDOOR_AUTH_FILE });
+      // Save storageState for headless search sessions
+      await ctx.storageState({ path: GLASSDOOR_AUTH_FILE });
       gdSetupStatus = { inProgress: false, message: 'Connected!' };
-      console.log('✓ Glassdoor auth saved to .glassdoor-auth.json');
+      console.log('✓ Glassdoor profile saved');
     } catch (err) {
       gdSetupStatus = { inProgress: false, message: `Setup failed: ${err.message}` };
       console.error('Glassdoor setup error:', err.message);
     } finally {
-      if (browser) await ctx.close().catch(() => {});
+      if (ctx) await ctx.close().catch(() => {});
     }
   })();
 });
 
 app.post('/api/glassdoor-disconnect', (req, res) => {
+  killGlassdoorChrome();
   if (fs.existsSync(GLASSDOOR_AUTH_FILE)) fs.unlinkSync(GLASSDOOR_AUTH_FILE);
+  if (fs.existsSync(GD_PROFILE_DIR)) fs.rmSync(GD_PROFILE_DIR, { recursive: true, force: true });
   res.json({ success: true });
 });
 
@@ -178,12 +198,19 @@ app.post('/api/search', async (req, res) => {
   const autoQueries = extractSearchQueries(resume);
   const queries = [...new Set([...autoQueries, ...extraQueries.map(q => q.trim()).filter(Boolean)])];
   const { applied, dismissed } = loadData();
-  const hiddenIds = new Set([...dismissed, ...applied.map(j => j.jobId)]);
+  const hiddenIds = new Set([
+    ...dismissed.map(d => typeof d === 'string' ? d : d.jobId),
+    ...applied.map(j => j.jobId),
+  ]);
+  const hiddenCompanies = new Set([
+    ...applied.map(j => j.company?.toLowerCase()).filter(Boolean),
+    ...dismissed.filter(d => typeof d !== 'string' && d.company).map(d => d.company.toLowerCase()),
+  ]);
 
   const perSource = Math.ceil(maxResults / 2);
   const [liJobs, gdJobs] = await Promise.all([
-    searchLinkedIn(queries, location, perSource, hiddenIds),
-    searchGlassdoor(queries, location, perSource, hiddenIds),
+    searchLinkedIn(queries, location, perSource, hiddenIds, hiddenCompanies),
+    searchGlassdoor(queries, location, perSource, hiddenIds, hiddenCompanies),
   ]);
 
   // Interleave results: LI, GD, LI, GD, …
@@ -203,7 +230,7 @@ app.post('/api/search', async (req, res) => {
   });
 });
 
-async function searchLinkedIn(queries, location, maxResults, hiddenIds) {
+async function searchLinkedIn(queries, location, maxResults, hiddenIds, hiddenCompanies = new Set()) {
   const allJobs = [];
   const seenIds = new Set();
   const hasAuth = fs.existsSync(AUTH_FILE);
@@ -279,7 +306,8 @@ async function searchLinkedIn(queries, location, maxResults, hiddenIds) {
           return results;
         });
         for (const job of jobs) {
-          if (!seenIds.has(job.jobId) && !hiddenIds.has(job.jobId) && allJobs.length < maxResults) {
+          const co = job.company?.toLowerCase();
+          if (!seenIds.has(job.jobId) && !hiddenIds.has(job.jobId) && !hiddenCompanies.has(co) && allJobs.length < maxResults) {
             seenIds.add(job.jobId);
             allJobs.push({ ...job, source: 'linkedin', query });
           }
@@ -297,7 +325,7 @@ async function searchLinkedIn(queries, location, maxResults, hiddenIds) {
   return allJobs;
 }
 
-async function searchGlassdoor(queries, location, maxResults, hiddenIds) {
+async function searchGlassdoor(queries, location, maxResults, hiddenIds, hiddenCompanies = new Set()) {
   const allJobs = [];
   const seenIds = new Set();
   const hasAuth = fs.existsSync(GLASSDOOR_AUTH_FILE);
@@ -375,7 +403,8 @@ async function searchGlassdoor(queries, location, maxResults, hiddenIds) {
         });
 
         for (const job of jobs) {
-          if (!seenIds.has(job.jobId) && !hiddenIds.has(job.jobId) && allJobs.length < maxResults) {
+          const co = job.company?.toLowerCase();
+          if (!seenIds.has(job.jobId) && !hiddenIds.has(job.jobId) && !hiddenCompanies.has(co) && allJobs.length < maxResults) {
             seenIds.add(job.jobId);
             allJobs.push({ ...job, source: 'glassdoor', query });
           }
@@ -399,10 +428,17 @@ app.get('/api/applied', (req, res) => {
   res.json(loadData().applied);
 });
 
-app.get('/api/hidden-ids', (req, res) => {
+app.get('/api/hidden-ids', (_req, res) => {
   const data = loadData();
-  const appliedIds = data.applied.map(j => j.jobId);
-  res.json([...appliedIds, ...data.dismissed]);
+  const ids = [
+    ...data.applied.map(j => j.jobId),
+    ...data.dismissed.map(d => typeof d === 'string' ? d : d.jobId),
+  ];
+  const companies = [
+    ...data.applied.map(j => j.company?.toLowerCase()).filter(Boolean),
+    ...data.dismissed.filter(d => typeof d !== 'string' && d.company).map(d => d.company.toLowerCase()),
+  ];
+  res.json({ ids, companies });
 });
 
 app.post('/api/applied', (req, res) => {
@@ -425,11 +461,12 @@ app.delete('/api/applied/:jobId', (req, res) => {
 });
 
 app.post('/api/dismiss', (req, res) => {
-  const { jobId } = req.body;
+  const { jobId, company } = req.body;
   if (!jobId) return res.status(400).json({ error: 'jobId required' });
   const data = loadData();
-  if (!data.dismissed.includes(jobId)) {
-    data.dismissed.push(jobId);
+  const existingIds = data.dismissed.map(d => typeof d === 'string' ? d : d.jobId);
+  if (!existingIds.includes(jobId)) {
+    data.dismissed.push(company ? { jobId, company } : jobId);
     saveData(data);
   }
   res.json({ success: true });
@@ -537,6 +574,22 @@ app.get('/api/apply-status/:jobId', (req, res) => {
 app.post('/api/easy-apply', async (req, res) => {
   const { url, jobId } = req.body;
   if (!url || !jobId) return res.status(400).json({ error: 'URL and jobId required' });
+
+  const isGlassdoor = url.includes('glassdoor') || String(jobId).startsWith('gd_');
+
+  if (isGlassdoor) {
+    if (!fs.existsSync(GLASSDOOR_AUTH_FILE)) {
+      return res.status(401).json({ error: 'Please connect Glassdoor first to use Easy Apply.' });
+    }
+    if (applyJobs[jobId]?.state === 'running') return res.json({ message: 'Already in progress.' });
+    applyJobs[jobId] = { state: 'running', message: 'Opening browser…' };
+    res.json({ started: true });
+    runGlassdoorEasyApply(jobId, url).catch(err => {
+      applyJobs[jobId] = { state: 'error', message: `Error: ${err.message}` };
+    });
+    return;
+  }
+
   if (!fs.existsSync(AUTH_FILE)) {
     return res.status(401).json({ error: 'Please connect LinkedIn first to use Easy Apply.' });
   }
@@ -550,6 +603,9 @@ app.post('/api/easy-apply', async (req, res) => {
   (async () => {
     let ctx;
     try {
+      // Kill any Chrome that still holds the profile lock from a previous session
+      killProfileChrome();
+      await waitMs(600);
       // Use the same persistent Chrome profile as setup — LinkedIn sees a returning browser
       ctx = await chromium.launchPersistentContext(LI_PROFILE_DIR, {
         headless: false,
@@ -609,7 +665,14 @@ app.post('/api/easy-apply', async (req, res) => {
       }
 
       if (!applyBtn) {
-        applyJobs[jobId] = { state: 'error', message: 'Easy Apply button not found. This job may require applying on the company site.' };
+        const alreadyApplied = await page.evaluate(() =>
+          /application submitted/i.test(document.body.innerText)
+        ).catch(() => false);
+        if (alreadyApplied) {
+          applyJobs[jobId] = { state: 'already_applied', message: 'Application already submitted.' };
+        } else {
+          applyJobs[jobId] = { state: 'error', message: 'Easy Apply button not found. This job may require applying on the company site.' };
+        }
         await ctx.close().catch(() => {});
         return;
       }
@@ -624,6 +687,14 @@ app.post('/api/easy-apply', async (req, res) => {
         return;
       }
 
+      // Start watching for "already applied" indicators BEFORE navigating,
+      // so we catch text that appears briefly during redirects.
+      const NAV_SELECTOR = 'button[aria-label="Continue to next step"], button[aria-label="Review your application"], button[aria-label="Submit application"]';
+      const submittedWatch = page.waitForFunction(
+        () => /application submitted|you've applied|already applied/i.test(document.body.innerText),
+        { timeout: 20000 }
+      ).then(() => 'submitted').catch(() => null);
+
       // Navigate directly to apply URL — more reliable than clicking <a> and waiting
       applyJobs[jobId].message = 'Opening apply form…';
       const applyHref = await applyBtn.getAttribute('href').catch(() => null);
@@ -633,12 +704,31 @@ app.post('/api/easy-apply', async (req, res) => {
         await applyBtn.click();
       }
 
-      // Wait for the form to actually render (not a fixed timeout)
-      const NAV_SELECTOR = 'button[aria-label="Continue to next step"], button[aria-label="Review your application"], button[aria-label="Submit application"]';
+      // Immediate check after navigation settles
+      const quickText = await page.evaluate(() => document.body.innerText).catch(() => '');
+      if (/application submitted|you've applied|already applied/i.test(quickText)) {
+        applyJobs[jobId] = { state: 'already_applied', message: 'Application already submitted.' };
+        await ctx.close().catch(() => {});
+        return;
+      }
+
+      // Wait for the form to actually render, racing against "submitted" text
       applyJobs[jobId].message = 'Waiting for form to load…';
-      try {
-        await page.waitForSelector(NAV_SELECTOR, { timeout: 15000 });
-      } catch {
+      const loadResult = await Promise.race([
+        page.waitForSelector(NAV_SELECTOR, { timeout: 15000 }).then(() => 'form'),
+        submittedWatch,
+        page.waitForFunction(
+          () => /application submitted|you've applied|already applied/i.test(document.body.innerText),
+          { timeout: 15000 }
+        ).then(() => 'submitted'),
+      ]).catch(() => 'timeout');
+
+      if (loadResult === 'submitted') {
+        applyJobs[jobId] = { state: 'already_applied', message: 'Application already submitted.' };
+        await ctx.close().catch(() => {});
+        return;
+      }
+      if (loadResult === 'timeout') {
         applyJobs[jobId] = { state: 'partial', message: 'Apply form did not load — please complete manually in the browser window.' };
         return;
       }
@@ -681,6 +771,276 @@ app.post('/api/easy-apply', async (req, res) => {
     }
   })();
 });
+
+async function runGlassdoorEasyApply(jobId, url) {
+  let ctx;
+  try {
+    killGlassdoorChrome();
+    await waitMs(600);
+    ctx = await chromium.launchPersistentContext(GD_PROFILE_DIR, {
+      headless: false,
+      channel: 'chrome',
+      args: ['--start-maximized', '--disable-blink-features=AutomationControlled'],
+      ignoreDefaultArgs: ['--enable-automation'],
+      viewport: null,
+    });
+    const page = await ctx.newPage();
+
+    applyJobs[jobId].message = 'Opening job page…';
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.waitForTimeout(3000);
+
+    // Dismiss any sign-up / cookie modals
+    for (const sel of [
+      '[data-test="modal-close-btn"]', '[alt="Close"]',
+      'button[class*="CloseButton"]', '.modal_closeIcon',
+      'button[aria-label="Close"]', '[class*="modal"] button[class*="close"]',
+    ]) {
+      const btn = await page.$(sel).catch(() => null);
+      if (btn) { await btn.click().catch(() => {}); await page.waitForTimeout(400); break; }
+    }
+
+    // Check for "already applied" before looking for the button
+    const preText = await page.evaluate(() => document.body.innerText).catch(() => '');
+    if (/you applied|application submitted|already applied/i.test(preText)) {
+      applyJobs[jobId] = { state: 'already_applied', message: 'Application already submitted.' };
+      await ctx.close().catch(() => {}); return;
+    }
+
+    // Find Easy Apply button
+    applyJobs[jobId].message = 'Looking for Easy Apply…';
+    const GD_APPLY_SELECTORS = [
+      '[data-test="easyApply"]',
+      '[data-test="apply-btn"]',
+      'button[class*="EasyApply"]',
+      'a[class*="EasyApply"]',
+      'button:has-text("Easy Apply")',
+      'a:has-text("Easy Apply")',
+      'button:has-text("Apply Now")',
+      'a:has-text("Apply Now")',
+    ];
+    let applyBtn = null;
+    for (const sel of GD_APPLY_SELECTORS) {
+      applyBtn = await page.$(sel).catch(() => null);
+      if (applyBtn) break;
+    }
+    // Extra wait + retry
+    if (!applyBtn) {
+      await page.waitForTimeout(2000);
+      for (const sel of GD_APPLY_SELECTORS) {
+        applyBtn = await page.$(sel).catch(() => null);
+        if (applyBtn) break;
+      }
+    }
+    if (!applyBtn) {
+      applyJobs[jobId] = { state: 'error', message: 'Easy Apply not available for this job — it may require applying on the company site.' };
+      await ctx.close().catch(() => {}); return;
+    }
+
+    // Click Easy Apply — it usually opens a modal or new page
+    applyJobs[jobId].message = 'Opening apply form…';
+    const applyHref = await applyBtn.getAttribute('href').catch(() => null);
+    if (applyHref && applyHref !== '#') {
+      await page.goto(applyHref, { waitUntil: 'domcontentloaded' });
+    } else {
+      await applyBtn.click();
+    }
+    await page.waitForTimeout(2000);
+
+    // Check "already applied" right after opening the form
+    const afterClickText = await page.evaluate(() => document.body.innerText).catch(() => '');
+    if (/you applied|application submitted|already applied/i.test(afterClickText)) {
+      applyJobs[jobId] = { state: 'already_applied', message: 'Application already submitted.' };
+      await ctx.close().catch(() => {}); return;
+    }
+
+    // If the page navigated away from Glassdoor to a company site, hand off to user
+    const currentUrl = page.url();
+    if (!currentUrl.includes('glassdoor')) {
+      applyJobs[jobId] = { state: 'partial', message: 'This job redirects to the company site — please complete the application in the browser window.' };
+      return;
+    }
+
+    // Wait for the apply form / submit button to appear
+    applyJobs[jobId].message = 'Waiting for form to load…';
+    const GD_SUBMIT_SELECTORS = [
+      'button[data-test="submit-btn"]',
+      'button[data-test="apply-submit"]',
+      'button[data-test="save-apply"]',
+      'button:has-text("Submit Application")',
+      'button:has-text("Submit")',
+      'button[type="submit"]',
+    ];
+    const GD_SUBMIT_SEL = GD_SUBMIT_SELECTORS.join(', ');
+
+    // Glassdoor forms can have multi-step "Continue" buttons too
+    const GD_CONTINUE_SELECTORS = [
+      'button[data-test="continue-btn"]',
+      'button:has-text("Continue")',
+      'button:has-text("Next")',
+    ];
+
+    const formResult = await Promise.race([
+      page.waitForSelector(GD_SUBMIT_SEL, { timeout: 12000 }).then(() => 'form'),
+      page.waitForSelector(GD_CONTINUE_SELECTORS.join(', '), { timeout: 12000 }).then(() => 'form'),
+      page.waitForFunction(
+        () => /you applied|application submitted|already applied/i.test(document.body.innerText),
+        { timeout: 12000 }
+      ).then(() => 'submitted'),
+    ]).catch(() => 'timeout');
+
+    if (formResult === 'submitted') {
+      applyJobs[jobId] = { state: 'already_applied', message: 'Application already submitted.' };
+      await ctx.close().catch(() => {}); return;
+    }
+    if (formResult === 'timeout') {
+      applyJobs[jobId] = { state: 'partial', message: 'Apply form did not load — please complete it in the browser window.' };
+      return;
+    }
+
+    // Multi-step form loop (Glassdoor can have Continue → Continue → Submit)
+    const MAX_STEPS = 8;
+    for (let step = 1; step <= MAX_STEPS; step++) {
+      applyJobs[jobId].message = `Filling form, step ${step}…`;
+      await autoFillGlassdoorStep(page);
+
+      // Check for already-applied text mid-form
+      const midText = await page.evaluate(() => document.body.innerText).catch(() => '');
+      if (/you applied|application submitted|already applied/i.test(midText)) {
+        applyJobs[jobId] = { state: 'already_applied', message: 'Application already submitted.' };
+        await ctx.close().catch(() => {}); return;
+      }
+
+      // Try submit first
+      let submitBtn = null;
+      for (const sel of GD_SUBMIT_SELECTORS) {
+        submitBtn = await page.$(sel).catch(() => null);
+        if (submitBtn) break;
+      }
+      if (submitBtn) {
+        // Pause if CAPTCHA is present before submitting
+        const captchaOk = await waitForCaptcha(page, jobId);
+        if (!captchaOk) {
+          applyJobs[jobId] = { state: 'partial', message: 'CAPTCHA not solved in time — please submit manually in the browser window.' };
+          return;
+        }
+        applyJobs[jobId].message = 'Submitting application…';
+        await page.evaluate(btn => btn.click(), submitBtn);
+        await page.waitForTimeout(3000);
+        const finalText = await page.evaluate(() => document.body.innerText).catch(() => '');
+        if (/submitted|applied|thank you|success/i.test(finalText)) {
+          applyJobs[jobId] = { state: 'success', message: 'Application submitted successfully! 🎉' };
+        } else {
+          applyJobs[jobId] = { state: 'partial', message: 'Application sent — please verify in the browser window.' };
+        }
+        await ctx.close().catch(() => {}); return;
+      }
+
+      // Try continue/next
+      let continueBtn = null;
+      for (const sel of GD_CONTINUE_SELECTORS) {
+        continueBtn = await page.$(sel).catch(() => null);
+        if (continueBtn) break;
+      }
+      if (!continueBtn) {
+        applyJobs[jobId] = { state: 'partial', message: 'Reached a step that needs your input — please complete it in the browser window.' };
+        return;
+      }
+      // Check for CAPTCHA before continuing to next step too
+      const captchaOk = await waitForCaptcha(page, jobId);
+      if (!captchaOk) {
+        applyJobs[jobId] = { state: 'partial', message: 'CAPTCHA not solved in time — please complete manually in the browser window.' };
+        return;
+      }
+      await page.evaluate(btn => btn.click(), continueBtn);
+      await page.waitForTimeout(1500);
+    }
+
+    applyJobs[jobId] = { state: 'partial', message: 'Form has many steps — please finish it in the browser window.' };
+  } catch (err) {
+    applyJobs[jobId] = { state: 'error', message: `Error: ${err.message}` };
+    if (ctx) await ctx.close().catch(() => {});
+  }
+}
+
+async function waitForCaptcha(page, jobId) {
+  const hasCaptcha = await page.evaluate(() => !!(
+    document.querySelector('iframe[src*="recaptcha"]') ||
+    document.querySelector('iframe[src*="hcaptcha"]') ||
+    document.querySelector('.g-recaptcha') ||
+    /select all (squares|images|photos)|i'm not a robot|verify you are human|pick all/i.test(document.body.innerText)
+  )).catch(() => false);
+
+  if (!hasCaptcha) return true;
+
+  applyJobs[jobId].message = 'CAPTCHA detected — please solve it in the browser window. Will continue automatically once done…';
+  try {
+    await page.waitForFunction(() => !(
+      document.querySelector('iframe[src*="recaptcha"]') ||
+      document.querySelector('iframe[src*="hcaptcha"]') ||
+      document.querySelector('.g-recaptcha') ||
+      /select all (squares|images|photos)|i'm not a robot|verify you are human|pick all/i.test(document.body.innerText)
+    ), { timeout: 180_000 });
+    return true;
+  } catch {
+    return false; // user didn't solve in 3 min
+  }
+}
+
+async function autoFillGlassdoorStep(page) {
+  try {
+    // Fill text inputs
+    const TEXT_ANSWERS = [
+      { match: /linkedin/i,                                    value: 'https://www.linkedin.com/in/irina-zhuravleva-23576925b/' },
+      { match: /salary|expected|compensation/i,               value: '50000' },
+      { match: /notice period|start date|availability/i,      value: '1 month' },
+      { match: /phone|mobile/i,                               value: '' }, // leave blank if unknown
+      { match: /cover letter/i,                               value: '' }, // leave blank
+    ];
+
+    const textInputs = await page.$$('input[type="text"], input[type="tel"], input:not([type]), textarea');
+    for (const inp of textInputs) {
+      const label = await inp.evaluate(el => {
+        const id = el.id;
+        if (id) {
+          const lbl = document.querySelector(`label[for="${id}"]`);
+          if (lbl) return lbl.textContent.trim();
+        }
+        return el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.name || '';
+      }).catch(() => '');
+      const val = await inp.inputValue().catch(() => '');
+      if (!val) {
+        const match = TEXT_ANSWERS.find(a => a.match.test(label));
+        if (match && match.value) await inp.fill(match.value).catch(() => {});
+      }
+    }
+
+    // Dropdowns: pick first real option
+    const selects = await page.$$('select');
+    for (const sel of selects) {
+      const val = await sel.inputValue().catch(() => '');
+      if (!val) {
+        await sel.evaluate(s => {
+          const opt = [...s.options].find(o => o.value && !/select|choose|pick/i.test(o.text));
+          if (opt) s.value = opt.value;
+          s.dispatchEvent(new Event('change', { bubbles: true }));
+        }).catch(() => {});
+      }
+    }
+
+    // Yes/No radio buttons
+    const fieldsets = await page.$$('fieldset');
+    for (const fs of fieldsets) {
+      const legend = await fs.$eval('legend', el => el.textContent.trim()).catch(() => '');
+      if (/sponsor|visa|authorized|eligible|permitted|legally/i.test(legend)) {
+        const yes = await fs.$('label:has-text("Yes")').catch(() => null);
+        if (yes) await yes.click().catch(() => {});
+      }
+    }
+  } catch (err) {
+    console.error('autoFillGlassdoorStep error:', err.message);
+  }
+}
 
 async function autoFillStep(page) {
   try {

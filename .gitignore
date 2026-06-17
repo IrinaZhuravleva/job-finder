@@ -2,4 +2,5 @@ node_modules/
 .auth.json
 .glassdoor-auth.json
 .li-profile/
+.gd-profile/
 .env
