@@ -307,6 +307,7 @@ async function searchLinkedIn(queries, location, maxResults, hiddenIds, hiddenCo
         });
         for (const job of jobs) {
           const co = job.company?.toLowerCase();
+          if (/\bjunior\b|\bofficer\b/i.test(job.title)) continue;
           if (!seenIds.has(job.jobId) && !hiddenIds.has(job.jobId) && !hiddenCompanies.has(co) && allJobs.length < maxResults) {
             seenIds.add(job.jobId);
             allJobs.push({ ...job, source: 'linkedin', query });
@@ -404,6 +405,7 @@ async function searchGlassdoor(queries, location, maxResults, hiddenIds, hiddenC
 
         for (const job of jobs) {
           const co = job.company?.toLowerCase();
+          if (/\bjunior\b|\bofficer\b/i.test(job.title)) continue;
           if (!seenIds.has(job.jobId) && !hiddenIds.has(job.jobId) && !hiddenCompanies.has(co) && allJobs.length < maxResults) {
             seenIds.add(job.jobId);
             allJobs.push({ ...job, source: 'glassdoor', query });

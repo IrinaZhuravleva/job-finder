@@ -3,4 +3,6 @@ node_modules/
 .glassdoor-auth.json
 .li-profile/
 .gd-profile/
+.tj-profile/
 .env
+.li-state.json

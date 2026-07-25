@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Notes — Job Finder</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <style>
+    :root {
+      --blue:      #0A66C2;
+      --blue-dark: #004182;
+      --blue-light:#e8f4fd;
+      --bg:        #F3F2EF;
+      --card:      #ffffff;
+      --text:      #191919;
+      --muted:     #666666;
+      --border:    #E0DFDC;
+      --green:     #2e7d32;
+      --green-bg:  #e8f5e9;
+      --red:       #c0392b;
+      --shadow:    0 0 0 1px rgba(0,0,0,.08), 0 2px 4px rgba(0,0,0,.06);
+      --shadow-lg: 0 0 0 1px rgba(0,0,0,.1), 0 4px 12px rgba(0,0,0,.12);
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh; }
+
+    header {
+      background: white; border-bottom: 1px solid var(--border);
+      padding: 0 24px; height: 58px;
+      display: flex; align-items: center; gap: 14px;
+      position: sticky; top: 0; z-index: 100;
+      box-shadow: 0 1px 3px rgba(0,0,0,.08);
+    }
+    .logo { display: flex; align-items: center; gap: 8px;
+      font-size: 18px; font-weight: 800; color: var(--blue); letter-spacing: -.3px;
+      text-decoration: none; }
+    .logo svg { width: 28px; height: 28px; flex-shrink: 0; }
+    .header-nav { margin-left: auto; display: flex; align-items: center; gap: 16px; }
+    .nav-link { font-size: 13px; font-weight: 600; color: var(--muted);
+      text-decoration: none; display: flex; align-items: center; gap: 5px; }
+    .nav-link:hover { color: var(--blue); }
+
+    main { max-width: 760px; margin: 0 auto; padding: 28px 16px 64px; }
+
+    .page-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 24px; gap: 12px;
+    }
+    .page-title { font-size: 22px; font-weight: 800; }
+
+    .btn-add {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 9px 18px; border: none; border-radius: 20px;
+      background: var(--blue); color: white;
+      font-size: 14px; font-weight: 700; cursor: pointer;
+      transition: background .15s, transform .1s; flex-shrink: 0;
+    }
+    .btn-add:hover { background: var(--blue-dark); }
+    .btn-add:active { transform: scale(.97); }
+
+    /* ── Add form ── */
+    .add-form {
+      background: white; border-radius: 10px; box-shadow: var(--shadow-lg);
+      padding: 20px; margin-bottom: 20px; display: none;
+    }
+    .add-form.show { display: block; }
+
+    /* ── Shared textarea style ── */
+    .note-textarea {
+      width: 100%; min-height: 120px; resize: vertical;
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px 12px; font-size: 14px; font-family: inherit;
+      line-height: 1.6; color: var(--text);
+      transition: border-color .2s, box-shadow .2s;
+    }
+    .note-textarea:focus {
+      outline: none; border-color: var(--blue);
+      box-shadow: 0 0 0 2px rgba(10,102,194,.15);
+    }
+
+    .form-actions {
+      display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px;
+    }
+    .btn-save {
+      padding: 8px 20px; border: none; border-radius: 16px;
+      background: var(--blue); color: white;
+      font-size: 13px; font-weight: 700; cursor: pointer;
+      transition: background .15s;
+    }
+    .btn-save:hover:not(:disabled) { background: var(--blue-dark); }
+    .btn-save:disabled { opacity: .6; cursor: not-allowed; }
+    .btn-outline {
+      padding: 8px 16px; border: 1.5px solid var(--border); border-radius: 16px;
+      background: white; color: var(--muted);
+      font-size: 13px; font-weight: 600; cursor: pointer;
+      transition: border-color .15s, color .15s;
+    }
+    .btn-outline:hover { border-color: #aaa; color: var(--text); }
+
+    /* ── Notes list ── */
+    .empty-state {
+      background: white; border-radius: 10px; box-shadow: var(--shadow);
+      padding: 64px 20px; text-align: center; color: var(--muted);
+    }
+    .empty-state svg { width: 52px; height: 52px; margin: 0 auto 16px; opacity: .22; display: block; }
+    .empty-state h3 { font-size: 17px; color: var(--text); margin-bottom: 8px; }
+    .empty-state p  { font-size: 14px; }
+
+    .notes-list { display: flex; flex-direction: column; gap: 10px; }
+
+    .note-card {
+      background: white; border-radius: 10px; box-shadow: var(--shadow);
+      padding: 16px 20px; transition: box-shadow .15s;
+    }
+    .note-card:hover { box-shadow: var(--shadow-lg); }
+    .note-card.editing { box-shadow: var(--shadow-lg); outline: 2px solid var(--blue-light); }
+
+    .note-text {
+      font-size: 14px; line-height: 1.7; white-space: pre-wrap; word-break: break-word;
+      margin-bottom: 12px;
+    }
+
+    .note-footer {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding-top: 10px; border-top: 1px solid var(--border); flex-wrap: wrap;
+    }
+    .note-dates { display: flex; flex-direction: column; gap: 2px; }
+    .note-date { font-size: 11.5px; color: var(--muted); }
+    .note-date-edited { font-size: 11.5px; color: var(--blue); }
+
+    .note-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .btn-edit {
+      padding: 4px 12px; border: 1.5px solid var(--border); border-radius: 12px;
+      background: white; color: var(--muted);
+      font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: border-color .15s, color .15s;
+    }
+    .btn-edit:hover { border-color: var(--blue); color: var(--blue); }
+    .btn-delete {
+      padding: 4px 12px; border: 1.5px solid var(--border); border-radius: 12px;
+      background: white; color: var(--muted);
+      font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: border-color .15s, color .15s;
+    }
+    .btn-delete:hover { border-color: var(--red); color: var(--red); }
+
+    @keyframes card-in {
+      from { opacity: 0; transform: translateY(-8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .note-card.new { animation: card-in .25s ease; }
+
+    @keyframes card-out {
+      to { opacity: 0; transform: translateX(20px); max-height: 0; margin-bottom: 0; padding: 0; overflow: hidden; }
+    }
+    .note-card.removing { animation: card-out .25s ease forwards; }
+  </style>
+</head>
+<body>
+
+<header>
+  <a href="/" class="logo">
+    <svg viewBox="0 0 32 32" width="28" height="28">
+      <rect width="32" height="32" rx="7" fill="#0A66C2"/>
+      <rect x="6" y="14" width="20" height="13" rx="2" fill="white"/>
+      <path d="M12 14v-2a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" fill="none" stroke="white" stroke-width="2" stroke-linecap="round"/>
+      <line x1="6" y1="19.5" x2="26" y2="19.5" stroke="#0A66C2" stroke-width="1.5"/>
+      <circle cx="23" cy="11" r="6" fill="#0A66C2"/>
+      <circle cx="23" cy="11" r="3.5" fill="none" stroke="white" stroke-width="1.5"/>
+      <line x1="25.5" y1="13.5" x2="27.5" y2="15.5" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
+    </svg>
+    Job Finder
+  </a>
+  <div class="header-nav">
+    <a href="/applied" class="nav-link">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+      </svg>
+      Applied Jobs
+    </a>
+    <a href="/" class="nav-link">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+      </svg>
+      Search
+    </a>
+  </div>
+</header>
+
+<main>
+  <div class="page-header">
+    <h1 class="page-title">Notes</h1>
+    <button class="btn-add" id="addBtn" onclick="toggleForm()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+      </svg>
+      Add note
+    </button>
+  </div>
+
+  <div class="add-form" id="addForm">
+    <textarea class="note-textarea" id="noteInput" placeholder="Write your note… (Cmd+Enter to save)" onkeydown="handleNewKey(event)"></textarea>
+    <div class="form-actions">
+      <button class="btn-outline" onclick="closeForm()">Cancel</button>
+      <button class="btn-save" id="saveBtn" onclick="saveNote()">Save</button>
+    </div>
+  </div>
+
+  <div class="empty-state" id="emptyState" style="display:none">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+      <polyline points="14 2 14 8 20 8"/>
+      <line x1="16" y1="13" x2="8" y2="13"/>
+      <line x1="16" y1="17" x2="8" y2="17"/>
+      <line x1="10" y1="9" x2="8" y2="9"/>
+    </svg>
+    <h3>No notes yet</h3>
+    <p>Click "Add note" to write your first one.</p>
+  </div>
+
+  <div class="notes-list" id="notesList"></div>
+</main>
+
+<script>
+  let notes = [];
+
+  async function loadNotes() {
+    try {
+      notes = await fetch('/api/notes').then(r => r.json());
+      render();
+    } catch (e) {
+      console.error('Failed to load notes:', e);
+    }
+  }
+
+  function cardHTML(n) {
+    const editedLine = n.updatedAt
+      ? `<span class="note-date-edited">Edited · ${formatDate(n.updatedAt)}</span>` : '';
+    return `
+      <div class="note-card" data-id="${n.id}">
+        <div class="note-text">${esc(n.text)}</div>
+        <div class="note-footer">
+          <div class="note-dates">
+            <span class="note-date">Created · ${formatDate(n.createdAt)}</span>
+            ${editedLine}
+          </div>
+          <div class="note-actions">
+            <button class="btn-edit" onclick="startEdit('${n.id}')">Edit</button>
+            <button class="btn-delete" onclick="deleteNote('${n.id}')">Delete</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function render() {
+    const list  = document.getElementById('notesList');
+    const empty = document.getElementById('emptyState');
+    if (!notes.length) {
+      empty.style.display = 'block';
+      list.innerHTML = '';
+      return;
+    }
+    empty.style.display = 'none';
+    list.innerHTML = notes.map(cardHTML).join('');
+  }
+
+  // ── New note form ──────────────────────────────────────────────
+
+  function toggleForm() {
+    const form = document.getElementById('addForm');
+    if (form.classList.contains('show')) {
+      closeForm();
+    } else {
+      form.classList.add('show');
+      document.getElementById('noteInput').focus();
+    }
+  }
+
+  function closeForm() {
+    document.getElementById('addForm').classList.remove('show');
+    document.getElementById('noteInput').value = '';
+  }
+
+  function handleNewKey(e) {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) saveNote();
+    if (e.key === 'Escape') closeForm();
+  }
+
+  async function saveNote() {
+    const text = document.getElementById('noteInput').value.trim();
+    if (!text) return;
+    const btn = document.getElementById('saveBtn');
+    btn.disabled = true;
+    try {
+      const note = await fetch('/api/notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      }).then(r => r.json());
+      notes.unshift(note);
+      closeForm();
+      render();
+      const first = document.querySelector('.note-card');
+      if (first) first.classList.add('new');
+    } catch (e) {
+      alert('Failed to save note: ' + e.message);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // ── Inline edit ───────────────────────────────────────────────
+
+  function startEdit(id) {
+    const card = document.querySelector(`.note-card[data-id="${id}"]`);
+    if (!card) return;
+    const note = notes.find(n => n.id === id);
+    if (!note) return;
+
+    card.classList.add('editing');
+
+    const textEl = card.querySelector('.note-text');
+    const footerEl = card.querySelector('.note-footer');
+
+    // Replace text with textarea
+    const ta = document.createElement('textarea');
+    ta.className = 'note-textarea';
+    ta.style.marginBottom = '12px';
+    ta.value = note.text;
+    ta.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submitEdit(id, ta, textEl, footerEl, card);
+      if (e.key === 'Escape') cancelEdit(id, ta, textEl, footerEl, card);
+    });
+    textEl.replaceWith(ta);
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+
+    // Replace footer actions with save/cancel
+    const actions = footerEl.querySelector('.note-actions');
+    actions.innerHTML = `
+      <button class="btn-outline" onclick="cancelEdit('${id}')">Cancel</button>
+      <button class="btn-save" onclick="submitEdit('${id}')">Save</button>`;
+  }
+
+  function cancelEdit(id, ta, textEl, footerEl, card) {
+    // Accept element refs (from keydown) or look them up (from button onclick)
+    if (!card) card = document.querySelector(`.note-card[data-id="${id}"]`);
+    if (!card) return;
+    if (!ta)      ta      = card.querySelector('textarea');
+    if (!textEl)  textEl  = null; // will be recreated below
+    if (!footerEl) footerEl = card.querySelector('.note-footer');
+
+    const note = notes.find(n => n.id === id);
+    card.classList.remove('editing');
+
+    // Rebuild card from scratch
+    const fresh = document.createElement('div');
+    fresh.innerHTML = cardHTML(note);
+    card.replaceWith(fresh.firstElementChild);
+  }
+
+  async function submitEdit(id, ta, textEl, footerEl, card) {
+    if (!card) card = document.querySelector(`.note-card[data-id="${id}"]`);
+    if (!card) return;
+    if (!ta) ta = card.querySelector('textarea');
+    const text = ta ? ta.value.trim() : '';
+    if (!text) return;
+
+    const saveBtn = card.querySelector('.btn-save');
+    if (saveBtn) saveBtn.disabled = true;
+
+    try {
+      const updated = await fetch(`/api/notes/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      }).then(r => r.json());
+
+      const idx = notes.findIndex(n => n.id === id);
+      if (idx !== -1) notes[idx] = updated;
+
+      // Rebuild card
+      const fresh = document.createElement('div');
+      fresh.innerHTML = cardHTML(updated);
+      card.replaceWith(fresh.firstElementChild);
+    } catch (e) {
+      alert('Failed to save: ' + e.message);
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  }
+
+  // ── Delete ────────────────────────────────────────────────────
+
+  async function deleteNote(id) {
+    const card = document.querySelector(`.note-card[data-id="${id}"]`);
+    if (!card) return;
+    card.classList.add('removing');
+    card.addEventListener('animationend', async () => {
+      notes = notes.filter(n => n.id !== id);
+      render();
+      await fetch(`/api/notes/${id}`, { method: 'DELETE' }).catch(() => {});
+    }, { once: true });
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────
+
+  function formatDate(iso) {
+    const d = new Date(iso);
+    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+      + ', ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function esc(s) {
+    return (s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  loadNotes();
+</script>
+
+</body>
+</html>
